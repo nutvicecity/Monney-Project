@@ -21,10 +21,16 @@ def verify_signature(channel_secret: str, body: bytes, signature: str) -> bool:
     return hmac.compare_digest(base64.b64encode(digest).decode(), signature)
 
 
-def split_text(text: str, limit: int = MAX_TEXT) -> list[dict]:
-    """Split long text into up to 5 LINE text messages."""
+def split_text(text: str, limit: int = MAX_TEXT, quick: list[tuple[str, str]] | None = None) -> list[dict]:
+    """Split long text into up to 5 LINE text messages. `quick` adds quick-reply buttons
+    (label, text-to-send) under the last message."""
     chunks = [text[i:i + limit] for i in range(0, len(text), limit)] or [""]
-    return [{"type": "text", "text": c} for c in chunks[:5]]
+    msgs = [{"type": "text", "text": c} for c in chunks[:5]]
+    if quick:
+        msgs[-1]["quickReply"] = {"items": [
+            {"type": "action", "action": {"type": "message", "label": label[:20], "text": t}}
+            for label, t in quick[:13]]}
+    return msgs
 
 
 class LineClient:
@@ -32,31 +38,42 @@ class LineClient:
         self._http = http or httpx.AsyncClient(timeout=30.0)
         self._headers = {"Authorization": f"Bearer {access_token}"}
 
-    async def reply(self, reply_token: str, text: str) -> bool:
+    async def reply(self, reply_token: str, text: str, quick: list[tuple[str, str]] | None = None) -> bool:
         r = await self._http.post(
             f"{API}/message/reply",
             headers=self._headers,
-            json={"replyToken": reply_token, "messages": split_text(text)},
+            json={"replyToken": reply_token, "messages": split_text(text, quick=quick)},
         )
         if r.status_code != 200:
             log.warning("LINE reply failed %s: %s", r.status_code, r.text)
         return r.status_code == 200
 
-    async def push(self, user_id: str, text: str) -> bool:
+    async def push(self, user_id: str, text: str, quick: list[tuple[str, str]] | None = None) -> bool:
         r = await self._http.post(
             f"{API}/message/push",
             headers=self._headers,
-            json={"to": user_id, "messages": split_text(text)},
+            json={"to": user_id, "messages": split_text(text, quick=quick)},
         )
         if r.status_code != 200:
             log.warning("LINE push failed %s: %s", r.status_code, r.text)
         return r.status_code == 200
 
-    async def send(self, user_id: str, reply_token: str | None, text: str) -> None:
+    async def send(self, user_id: str, reply_token: str | None, text: str,
+                   quick: list[tuple[str, str]] | None = None) -> None:
         """Reply if the token is still valid, otherwise fall back to push."""
-        if reply_token and await self.reply(reply_token, text):
+        if reply_token and await self.reply(reply_token, text, quick):
             return
-        await self.push(user_id, text)
+        await self.push(user_id, text, quick)
+
+    async def send_messages(self, user_id: str, reply_token: str | None, messages: list[dict]) -> None:
+        """Several messages in one reply (free); push only if the reply token is gone."""
+        if reply_token:
+            r = await self._http.post(f"{API}/message/reply", headers=self._headers,
+                                      json={"replyToken": reply_token, "messages": messages[:5]})
+            if r.status_code == 200:
+                return
+            log.warning("LINE reply failed %s: %s", r.status_code, r.text)
+        await self.push_messages(user_id, messages)
 
     async def show_loading(self, user_id: str, seconds: int = 60) -> None:
         """Show the typing animation while Claude works (best effort)."""

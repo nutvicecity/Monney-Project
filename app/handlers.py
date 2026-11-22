@@ -8,6 +8,7 @@ from .config import Settings
 from .db import Database
 from .deepseek import NO_IMAGE_TEXT
 from .line_api import LineClient
+from . import growth
 from .marketing import MarketingStudio
 from . import media
 from .payments import PaymentService
@@ -21,11 +22,14 @@ HELP_COMMANDS = {"ช่วยเหลือ", "help", "วิธีใช้",
 STATUS_COMMANDS = {"สถานะ", "status"}
 PAY_COMMANDS = {"สมัคร", "ชำระเงิน", "จ่ายเงิน", "ต่ออายุ", "pay"}
 MYID_COMMANDS = {"ไอดีฉัน", "myid"}
+INVITE_COMMANDS = {"ชวนเพื่อน", "แนะนำเพื่อน", "invite"}
 # Admin-only (ADMIN_LINE_USER_ID)
 ADMIN_CLIP = {"คลิป", "คลิปใหม่", "clip"}
 ADMIN_MENU = {"ตั้งเมนู", "setmenu"}
 ADMIN_REPORT = {"รายงาน", "report"}
 ADMIN_HELP = {"แอดมิน", "admin"}
+ADMIN_PARTNERS = {"พาร์ทเนอร์", "partners"}
+ADMIN_REMIND = {"เตือน", "remind"}
 
 
 class BotHandler:
@@ -49,6 +53,7 @@ class BotHandler:
             "คำสั่ง:\n"
             "• สถานะ — ดูวันหมดอายุ\n"
             "• สมัคร — วิธีชำระเงิน\n"
+            f"• ชวนเพื่อน — รับโค้ด ใช้ฟรีเพิ่ม {growth.REFERRAL_BONUS_DAYS} วัน\n"
             "• ช่วยเหลือ — ดูเมนูนี้"
         )
 
@@ -65,7 +70,8 @@ class BotHandler:
             "#️⃣ แฮชแท็กที่ใช่\n\n"
             "ลองเลย เช่น พิมพ์ว่า\n"
             "\"เสื้อยืดคอตตอน สีขาว ไซซ์ S-XL ราคา 199\"\n\n"
-            "กดเมนูด้านล่างเพื่อดูสถานะหรือสมัครสมาชิกได้ค่ะ 👇"
+            "มีโค้ดจากเพื่อน? พิมพ์ \"โค้ด\" ตามด้วยรหัส รับทดลองฟรีเพิ่ม 7 วัน\n\n"
+            "ขอถามนิดนึง รู้จักเราจากช่องทางไหนคะ? 👇"
         )
 
     def pay_text(self) -> str:
@@ -100,7 +106,7 @@ class BotHandler:
 
         if etype == "follow":
             self.db.get_or_create_user(user_id, self.s.trial_days)
-            await self.line.send(user_id, reply_token, self.welcome_text())
+            await self.line.send(user_id, reply_token, self.welcome_text(), quick=growth.SOURCE_QUICK)
             return
         if etype != "message":
             return
@@ -117,11 +123,30 @@ class BotHandler:
             if key in STATUS_COMMANDS:
                 await self.line.send(user_id, reply_token, self.status_text(user_id))
                 return
+            if text.startswith(growth.SOURCE_PREFIX) and text[len(growth.SOURCE_PREFIX):] in growth.SOURCE_BY_LABEL:
+                source = growth.SOURCE_BY_LABEL[text[len(growth.SOURCE_PREFIX):]]
+                self.db.set_source(user_id, source, self.s.trial_days)
+                extra = ("\nถ้าเพื่อนให้โค้ดมา พิมพ์ \"โค้ด\" ตามด้วยรหัสได้เลยนะคะ" if source == "friend" else "")
+                await self.line.send(user_id, reply_token,
+                                     "ขอบคุณค่ะ 🙏 ลองส่งรูปสินค้า หรือพิมพ์รายละเอียดสินค้ามาได้เลย" + extra)
+                return
+            if key in INVITE_COMMANDS:
+                code = self.db.referral_code(user_id, self.s.trial_days)
+                await self.line.send_messages(user_id, reply_token, [
+                    {"type": "text", "text": growth.invite_text(code, self.s.line_bot_id)},
+                    {"type": "text", "text": growth.share_text(code, self.s.line_bot_id)},
+                ])
+                return
+            m = growth.CODE_PATTERN.search(text)
+            if m:
+                result, _ = self.db.apply_code(user_id, m.group(1), growth.REFERRAL_BONUS_DAYS, self.s.trial_days)
+                await self.line.send(user_id, reply_token, growth.code_result_text(result, self.s.trial_days))
+                return
             if key in MYID_COMMANDS:
                 await self.line.send(user_id, reply_token, f"ไอดี LINE ของคุณ:\n{user_id}")
                 return
             if self.s.admin_line_user_id and user_id == self.s.admin_line_user_id:
-                if await self._admin_command(user_id, reply_token, key):
+                if await self._admin_command(user_id, reply_token, key, text):
                     return
             if key in PAY_COMMANDS:
                 self.db.get_or_create_user(user_id, self.s.trial_days)
@@ -156,6 +181,9 @@ class BotHandler:
             "• รายงาน — สมาชิก รายได้ และการใช้งานเดือนนี้\n"
             "• คลิป — สร้างคลิปการตลาดใหม่ทันที (ใช้เวลา 1-2 นาที)\n"
             "• ตั้งเมนู — ติดตั้ง/อัปเดตเมนูด้านล่างแชท\n"
+            "• พาร์ทเนอร์ — ยอดและค่าคอมมิชชันเดือนนี้\n"
+            "• พาร์ทเนอร์ เพิ่ม KRUPLOY 30 ครูพลอย — เพิ่มพาร์ทเนอร์ (โค้ด, %คอม, ชื่อ)\n"
+            "• เตือน — ส่งข้อความเตือนหมดอายุตอนนี้ (ปกติส่งเองทุกวัน 10:00)\n"
             f"คลิปอัตโนมัติ: {'ทุกวัน ' + str(self.s.marketing_hour).zfill(2) + ':00 น.' if self.s.marketing_daily else 'ปิด'}"
         )
 
@@ -169,10 +197,45 @@ class BotHandler:
             f"รายได้เดือนนี้: {st['revenue_this_month_thb']:,} บาท\n"
             f"สร้างคอนเทนต์: {st['generations_this_month']} ครั้ง (ล้มเหลว {st['failed_generations_this_month']})\n"
             f"token: เข้า {st['input_tokens_this_month']:,} / ออก {st['output_tokens_this_month']:,}\n"
-            f"สลิปรอตรวจ: {st['pending_slips']}"
+            f"สลิปรอตรวจ: {st['pending_slips']}\n\n"
+            "📣 ลูกค้ามาจากไหน (ใหม่เดือนนี้ / จ่ายเงินอยู่)\n"
+            + "\n".join(f"• {growth.SOURCE_LABEL.get(r['src'], r['src'])}: {r['new_this_month']} / {r['paying']}"
+                        for r in self.db.source_report())
         )
 
-    async def _admin_command(self, user_id: str, reply_token: str | None, key: str) -> bool:
+    def partners_text(self) -> str:
+        rows = self.db.partner_report()
+        if not rows:
+            return "ยังไม่มีพาร์ทเนอร์\nเพิ่มด้วย: พาร์ทเนอร์ เพิ่ม KRUPLOY 30 ครูพลอย"
+        lines = ["🤝 พาร์ทเนอร์ (เดือนนี้)"]
+        for r in rows:
+            lines.append(f"• {r['code']} {r['name']} ({r['commission_pct']}%)\n"
+                         f"  สมัคร {r['signups']} · จ่ายอยู่ {r['paying']} · ยอด {r['revenue']:,} บ."
+                         f" · ค่าคอม {r['commission']:,} บ.")
+        return "\n".join(lines)
+
+    async def _admin_command(self, user_id: str, reply_token: str | None, key: str, text: str = "") -> bool:
+        parts = (text or key).split()
+        if parts:
+            parts[0] = parts[0].lower()
+        if len(parts) >= 4 and parts[0] in ADMIN_PARTNERS and parts[1] in ("เพิ่ม", "add"):
+            code, pct, name = parts[2].upper(), parts[3], " ".join(parts[4:]) or parts[2].upper()
+            if not (code.isalnum() and code.isascii() and 4 <= len(code) <= 12 and pct.isdigit() and int(pct) <= 100):
+                msg = "รูปแบบ: พาร์ทเนอร์ เพิ่ม KRUPLOY 30 ครูพลอย\n(โค้ดภาษาอังกฤษ/ตัวเลข 4-12 ตัว, %คอม 0-100)"
+            elif self.db.add_partner(code, name, int(pct)):
+                msg = (f"✅ เพิ่มพาร์ทเนอร์ {code} ({name}) ค่าคอม {pct}%\n\n"
+                       f"ข้อความให้พาร์ทเนอร์ส่งต่อ:\n{growth.share_text(code, self.s.line_bot_id)}")
+            else:
+                msg = f"โค้ด {code} มีอยู่แล้ว ลองโค้ดอื่นค่ะ"
+            await self.line.send(user_id, reply_token, msg)
+            return True
+        if key in ADMIN_PARTNERS:
+            await self.line.send(user_id, reply_token, self.partners_text())
+            return True
+        if key in ADMIN_REMIND:
+            n = await growth.send_reminders(self.db, self.line, self.s)
+            await self.line.send(user_id, reply_token, f"ส่งข้อความเตือนแล้ว {n} คน")
+            return True
         if key in ADMIN_HELP:
             await self.line.send(user_id, reply_token, self.admin_help())
         elif key in ADMIN_REPORT:

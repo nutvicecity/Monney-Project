@@ -244,7 +244,8 @@ RICH_MENU_SIZE = (2500, 843)
 RICH_MENU_BUTTONS = [  # (label, sub-label, text the button sends)
     ("วิธีใช้", "ส่งรูป/พิมพ์สินค้า", "ช่วยเหลือ"),
     ("สถานะ", "ดูวันหมดอายุ", "สถานะ"),
-    ("สมัครสมาชิก", "จ่ายผ่าน QR", "สมัคร"),
+    ("ชวนเพื่อน", "ฟรีเพิ่ม 7 วัน", "ชวนเพื่อน"),
+    ("สมัคร", "จ่ายผ่าน QR", "สมัคร"),
 ]
 
 
@@ -261,9 +262,8 @@ def rich_menu_image() -> Image.Image:
         cx, cy = x0 + col // 2, 270
         d.ellipse((cx - 110, cy - 110, cx + 110, cy + 110), fill=WHITE if bg == GREEN else GREEN)
         d.text((cx, cy), str(i + 1), font=font(130), fill=GREEN if bg == GREEN else WHITE, anchor="mm")
-        f = font(120)
-        d.text((cx, 520), label, font=f, fill=fg, anchor="mm")
-        d.text((cx, 670), sub, font=font(70, bold=False), fill=fg, anchor="mm")
+        d.text((cx, 520), label, font=fit_font(label, col - 110, 120, 1), fill=fg, anchor="mm")
+        d.text((cx, 670), sub, font=fit_font(sub, col - 110, 70, 1, bold=False), fill=fg, anchor="mm")
     return img
 
 

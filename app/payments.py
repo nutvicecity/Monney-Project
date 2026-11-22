@@ -3,6 +3,7 @@
 import logging
 import secrets
 
+from . import growth
 from .config import Settings
 from .db import Database
 from .line_api import LineClient
@@ -89,4 +90,5 @@ class PaymentService:
             f"✅ ได้รับชำระเงินแล้ว ใช้งานได้ถึง {end.astimezone():%d/%m/%Y} ขอบคุณค่ะ 🙏\n"
             "ส่งรูปหรือคำอธิบายสินค้ามาได้เลยค่ะ",
         )
+        await growth.reward_referrer(self.db, self.line, self.s, local["line_user_id"])
         return "activated"

@@ -21,6 +21,7 @@ from .ai import ContentGenerator
 from .config import Settings, load_settings
 from .db import Database
 from .deepseek import DeepSeekGenerator, RoutingGenerator
+from . import growth
 from .handlers import BotHandler
 from .line_api import LineClient, verify_signature
 from .marketing import BANGKOK, MarketingStudio
@@ -85,19 +86,19 @@ def media_dir(settings: Settings) -> Path:
     return Path(settings.db_path).parent / "media"
 
 
-async def marketing_loop(h: BotHandler) -> None:
-    """Make one clip a day at MARKETING_HOUR (Bangkok) and send it to the admin.
-    At most one attempt per day, so a failing job can't loop or run up API costs."""
+async def daily_loop(name: str, hour: int, job, already_done=lambda: False) -> None:
+    """Run `job` once a day at `hour` (Bangkok). Catches up right away after a restart if
+    today's slot has passed, and tries at most once per day so a failing job can't loop."""
     last_attempt = None
     while True:
         now = datetime.now(BANGKOK)
-        run_at = now.replace(hour=h.s.marketing_hour, minute=0, second=0, microsecond=0)
-        if now >= run_at and last_attempt != now.date() and not h.studio.made_today():
+        run_at = now.replace(hour=hour, minute=0, second=0, microsecond=0)
+        if now >= run_at and last_attempt != now.date() and not already_done():
             last_attempt = now.date()
             try:
-                await h.send_marketing_clip()
+                await job()
             except Exception:  # noqa: BLE001 - keep the scheduler alive
-                log.exception("Daily marketing clip failed")
+                log.exception("Daily job %s failed", name)
         now = datetime.now(BANGKOK)
         next_run = run_at if now < run_at else run_at + timedelta(days=1)
         await asyncio.sleep(max(60.0, (next_run - now).total_seconds()))
@@ -109,14 +110,19 @@ def create_app(handler: BotHandler | None = None) -> FastAPI:
         if app.state.handler is None:
             app.state.handler = build_handler(load_settings())
         h = app.state.handler
-        task = None
+        tasks = []
         if h.studio and h.s.marketing_daily and h.s.admin_line_user_id:
             log.info("Daily marketing clip at %02d:00 Bangkok -> admin", h.s.marketing_hour)
-            task = asyncio.create_task(marketing_loop(h))
+            tasks.append(asyncio.create_task(daily_loop(
+                "marketing", h.s.marketing_hour, h.send_marketing_clip, h.studio.made_today)))
         elif h.studio and h.s.marketing_daily:
             log.info("Daily marketing clip OFF: set ADMIN_LINE_USER_ID (send 'ไอดีฉัน' to the bot)")
+        if h.s.reminders_daily:
+            log.info("Daily expiry reminders at %02d:00 Bangkok", h.s.reminder_hour)
+            tasks.append(asyncio.create_task(daily_loop(
+                "reminders", h.s.reminder_hour, lambda: growth.send_reminders(h.db, h.line, h.s))))
         yield
-        if task:
+        for task in tasks:
             task.cancel()
             with suppress(asyncio.CancelledError):
                 await task
@@ -170,6 +176,7 @@ def create_app(handler: BotHandler | None = None) -> FastAPI:
         amount = req.amount_thb if req.amount_thb is not None else h.s.monthly_price_thb * req.months
         end = h.db.add_paid_months(req.user_id, req.months, amount, req.note, h.s.trial_days)
         await h.line.push(req.user_id, f"✅ ชำระเงินเรียบร้อย ใช้งานได้ถึง {end.astimezone():%d/%m/%Y} ขอบคุณค่ะ 🙏")
+        await growth.reward_referrer(h.db, h.line, h.s, req.user_id)
         return {"user_id": req.user_id, "paid_until": end.isoformat()}
 
     @app.get("/admin/stats", dependencies=[Depends(require_admin)])

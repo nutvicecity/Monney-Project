@@ -26,6 +26,8 @@ class Settings:
     line_bot_id: str = "@543tmnev"
     marketing_daily: bool = True
     marketing_hour: int = 8  # Bangkok time
+    reminders_daily: bool = True
+    reminder_hour: int = 10  # Bangkok time
 
     @property
     def omise_enabled(self) -> bool:
@@ -54,4 +56,6 @@ def load_settings() -> Settings:
         line_bot_id=os.environ.get("LINE_BOT_ID", "@543tmnev").strip(),
         marketing_daily=os.environ.get("MARKETING_DAILY", "true").lower() in ("1", "true", "yes"),
         marketing_hour=int(os.environ.get("MARKETING_HOUR", "8")),
+        reminders_daily=os.environ.get("REMINDERS_DAILY", "true").lower() in ("1", "true", "yes"),
+        reminder_hour=int(os.environ.get("REMINDER_HOUR", "10")),
     )

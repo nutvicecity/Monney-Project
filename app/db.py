@@ -1,5 +1,6 @@
 """SQLite storage for users, subscriptions and usage stats."""
 
+import secrets
 import sqlite3
 import threading
 from datetime import datetime, timedelta, timezone
@@ -40,6 +41,12 @@ CREATE TABLE IF NOT EXISTS charges (
     qr_uri         TEXT,
     status         TEXT NOT NULL DEFAULT 'pending'
 );
+CREATE TABLE IF NOT EXISTS partners (
+    code           TEXT PRIMARY KEY,       -- upper-case, typed by customers: "โค้ด KRUPLOY"
+    name           TEXT NOT NULL,
+    commission_pct INTEGER NOT NULL,
+    created_at     TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS slips (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
     line_user_id   TEXT NOT NULL,
@@ -73,6 +80,18 @@ class Database:
             self._conn.execute(
                 "CREATE UNIQUE INDEX IF NOT EXISTS payments_charge_id ON payments(charge_id)"
                 " WHERE charge_id IS NOT NULL"
+            )
+            # Growth features (referrals, partners, reminders, acquisition source)
+            ucols = {r["name"] for r in self._conn.execute("PRAGMA table_info(users)")}
+            for col, ddl in (("referral_code", "TEXT"), ("referred_by", "TEXT"), ("source", "TEXT"),
+                             ("reminder_stage", "INTEGER NOT NULL DEFAULT 0"),
+                             ("renewal_reminded_for", "TEXT"),
+                             ("referral_rewarded", "INTEGER NOT NULL DEFAULT 0")):
+                if col not in ucols:
+                    self._conn.execute(f"ALTER TABLE users ADD COLUMN {col} {ddl}")
+            self._conn.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS users_referral_code ON users(referral_code)"
+                " WHERE referral_code IS NOT NULL"
             )
             self._conn.commit()
 
@@ -250,3 +269,169 @@ class Database:
                 ),
                 "pending_slips": q("SELECT COUNT(*) FROM slips WHERE resolved = 0"),
             }
+
+    # ---- referrals / partners / source --------------------------------
+    CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O/1/I to avoid typos
+
+    def referral_code(self, user_id: str, trial_days: int) -> str:
+        row = self.get_or_create_user(user_id, trial_days)
+        if row["referral_code"]:
+            return row["referral_code"]
+        with self._lock:
+            while True:
+                code = "".join(secrets.choice(self.CODE_ALPHABET) for _ in range(6))
+                taken = self._conn.execute(
+                    "SELECT 1 FROM users WHERE referral_code = ? UNION SELECT 1 FROM partners WHERE code = ?",
+                    (code, code)).fetchone()
+                if not taken:
+                    break
+            self._conn.execute("UPDATE users SET referral_code = ? WHERE line_user_id = ?", (code, user_id))
+            self._conn.commit()
+        return code
+
+    def has_paid(self, user_id: str) -> bool:
+        with self._lock:
+            return self._conn.execute(
+                "SELECT 1 FROM payments WHERE line_user_id = ? LIMIT 1", (user_id,)).fetchone() is not None
+
+    def apply_code(self, user_id: str, code: str, bonus_days: int, trial_days: int) -> tuple[str, str | None]:
+        """Redeem a friend's referral code or a partner code once, as a new customer.
+        Returns (result, referrer_user_id) where result is one of
+        ok_friend / ok_partner / not_found / own / already / not_new."""
+        code = code.strip().upper()
+        row = self.get_or_create_user(user_id, trial_days)
+        if row["referred_by"]:
+            return "already", None
+        if self.has_paid(user_id):
+            return "not_new", None
+        with self._lock:
+            owner = self._conn.execute("SELECT line_user_id FROM users WHERE referral_code = ?", (code,)).fetchone()
+            partner = self._conn.execute("SELECT code FROM partners WHERE code = ?", (code,)).fetchone()
+            if owner is None and partner is None:
+                return "not_found", None
+            if owner is not None and owner["line_user_id"] == user_id:
+                return "own", None
+            kind = "friend" if owner is not None else "partner"
+            trial_end = _parse(row["trial_ends_at"])
+            new_end = max(trial_end, now()) + timedelta(days=bonus_days)
+            self._conn.execute(
+                "UPDATE users SET referred_by = ?, trial_ends_at = ?, reminder_stage = 0,"
+                " source = COALESCE(source, ?) WHERE line_user_id = ?",
+                (code, new_end.isoformat(), "friend" if kind == "friend" else f"partner:{code}", user_id))
+            self._conn.commit()
+        return f"ok_{kind}", owner["line_user_id"] if owner is not None else None
+
+    def claim_referral_reward(self, user_id: str) -> str | None:
+        """After a referred customer's first payment: mark the reward as given (once) and
+        return the referring user's ID. Partner referrals earn commission instead."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT u.referred_by, u.referral_rewarded, r.line_user_id AS referrer FROM users u"
+                " LEFT JOIN users r ON r.referral_code = u.referred_by WHERE u.line_user_id = ?",
+                (user_id,)).fetchone()
+            if row is None or row["referral_rewarded"] or not row["referrer"]:
+                return None
+            if self._conn.execute("SELECT COUNT(*) FROM payments WHERE line_user_id = ?", (user_id,)).fetchone()[0] != 1:
+                return None
+            self._conn.execute("UPDATE users SET referral_rewarded = 1 WHERE line_user_id = ?", (user_id,))
+            self._conn.commit()
+            return row["referrer"]
+
+    def extend_access(self, user_id: str, days: int, trial_days: int) -> datetime:
+        """Give free days: on top of an active subscription, otherwise on the trial."""
+        row = self.get_or_create_user(user_id, trial_days)
+        t = now()
+        paid_until = _parse(row["paid_until"])
+        with self._lock:
+            if paid_until and paid_until > t:
+                end = paid_until + timedelta(days=days)
+                self._conn.execute("UPDATE users SET paid_until = ? WHERE line_user_id = ?", (end.isoformat(), user_id))
+            else:
+                end = max(_parse(row["trial_ends_at"]), t) + timedelta(days=days)
+                self._conn.execute("UPDATE users SET trial_ends_at = ?, reminder_stage = 0 WHERE line_user_id = ?",
+                                   (end.isoformat(), user_id))
+            self._conn.commit()
+        return end
+
+    def set_source(self, user_id: str, source: str, trial_days: int) -> bool:
+        self.get_or_create_user(user_id, trial_days)
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE users SET source = ? WHERE line_user_id = ? AND source IS NULL", (source, user_id))
+            self._conn.commit()
+            return cur.rowcount == 1
+
+    def add_partner(self, code: str, name: str, commission_pct: int) -> bool:
+        code = code.strip().upper()
+        with self._lock:
+            if self._conn.execute("SELECT 1 FROM users WHERE referral_code = ?", (code,)).fetchone():
+                return False
+            cur = self._conn.execute(
+                "INSERT OR IGNORE INTO partners (code, name, commission_pct, created_at) VALUES (?, ?, ?, ?)",
+                (code, name, commission_pct, now().isoformat()))
+            self._conn.commit()
+            return cur.rowcount == 1
+
+    def partner_report(self) -> list[dict]:
+        """Per partner: signups, paying customers now, revenue this month, commission due this month."""
+        t = now()
+        month_start = t.replace(day=1, hour=0, minute=0, second=0, microsecond=0).isoformat()
+        with self._lock:
+            rows = self._conn.execute(
+                """SELECT p.code, p.name, p.commission_pct,
+                          (SELECT COUNT(*) FROM users u WHERE u.referred_by = p.code) AS signups,
+                          (SELECT COUNT(*) FROM users u WHERE u.referred_by = p.code AND u.paid_until > ?) AS paying,
+                          (SELECT COALESCE(SUM(pay.amount_thb), 0) FROM payments pay JOIN users u
+                             ON u.line_user_id = pay.line_user_id
+                           WHERE u.referred_by = p.code AND pay.created_at >= ?) AS revenue
+                   FROM partners p ORDER BY p.created_at""", (t.isoformat(), month_start)).fetchall()
+        return [{**dict(r), "commission": r["revenue"] * r["commission_pct"] // 100} for r in rows]
+
+    def source_report(self) -> list[dict]:
+        """Signups this month and paying customers now, by where customers said they came from."""
+        t = now()
+        month_start = t.replace(day=1, hour=0, minute=0, second=0, microsecond=0).isoformat()
+        with self._lock:
+            rows = self._conn.execute(
+                """SELECT COALESCE(CASE WHEN source LIKE 'partner:%' THEN 'partner' ELSE source END, 'unknown')
+                          AS src,
+                          SUM(created_at >= ?) AS new_this_month,
+                          SUM(paid_until > ?) AS paying
+                   FROM users GROUP BY src ORDER BY new_this_month DESC""", (month_start, t.isoformat())).fetchall()
+        return [dict(r) for r in rows]
+
+    # ---- reminders ---------------------------------------------------
+    def due_trial_reminders(self, days_before: int = 2) -> list[tuple[str, int, datetime]]:
+        """Never-paid users whose trial ends soon (stage 1) or just ended (stage 2)."""
+        t = now()
+        out = []
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT line_user_id, trial_ends_at, reminder_stage FROM users WHERE paid_until IS NULL").fetchall()
+        for r in rows:
+            end = _parse(r["trial_ends_at"])
+            if t < end <= t + timedelta(days=days_before) and r["reminder_stage"] < 1:
+                out.append((r["line_user_id"], 1, end))
+            elif end <= t < end + timedelta(days=1) and r["reminder_stage"] < 2:
+                out.append((r["line_user_id"], 2, end))
+        return out
+
+    def mark_trial_reminded(self, user_id: str, stage: int) -> None:
+        with self._lock:
+            self._conn.execute("UPDATE users SET reminder_stage = ? WHERE line_user_id = ?", (stage, user_id))
+            self._conn.commit()
+
+    def due_renewal_reminders(self, days_before: int = 3) -> list[tuple[str, datetime]]:
+        """Paying users whose subscription ends within days_before, once per period."""
+        t = now()
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT line_user_id, paid_until, renewal_reminded_for FROM users WHERE paid_until > ? AND paid_until <= ?",
+                (t.isoformat(), (t + timedelta(days=days_before)).isoformat())).fetchall()
+        return [(r["line_user_id"], _parse(r["paid_until"])) for r in rows
+                if r["renewal_reminded_for"] != r["paid_until"]]
+
+    def mark_renewal_reminded(self, user_id: str) -> None:
+        with self._lock:
+            self._conn.execute("UPDATE users SET renewal_reminded_for = paid_until WHERE line_user_id = ?", (user_id,))
+            self._conn.commit()
