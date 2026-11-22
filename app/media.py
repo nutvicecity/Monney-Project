@@ -195,34 +195,48 @@ def scene_cta(line_id: str, trial_days: int) -> Image.Image:
     return img
 
 
-async def encode_video(frames: list[tuple[Image.Image, float]], out_path: Path, fade: float = 0.4) -> None:
-    """Join still frames into an H.264 MP4 with crossfades and a silent audio track."""
+async def encode_video(frames: list[tuple[Image.Image, float]], out_path: Path, fade: float = 0.4,
+                       fade_steps: int = 6) -> None:
+    """Join still frames into a 720x1280 H.264 MP4 with short crossfades and a silent audio track.
+
+    Memory matters on small servers: instead of an ffmpeg filter graph that decodes every
+    input at once, the crossfade frames are blended here and ffmpeg reads one still at a
+    time from a concat list (peak memory ~150 MB instead of ~700 MB)."""
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("ffmpeg is not installed")
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
-        args = [ffmpeg, "-y", "-loglevel", "error"]
+        entries: list[tuple[str, float]] = []
+        step = fade / fade_steps
         for i, (img, dur) in enumerate(frames):
+            hold = dur - (fade if i < len(frames) - 1 else 0)
             p = Path(tmp) / f"f{i}.png"
-            img.save(p)
-            args += ["-loop", "1", "-t", f"{dur:.2f}", "-framerate", "30", "-i", str(p)]
-        total = sum(d for _, d in frames) - fade * (len(frames) - 1)
-        args += ["-f", "lavfi", "-t", f"{total:.2f}", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100"]
-        chains, prev, offset = [], "[0:v]", 0.0
-        for i in range(1, len(frames)):
-            offset += frames[i - 1][1] - fade
-            label = f"[v{i}]"
-            chains.append(f"{prev}[{i}:v]xfade=transition=fade:duration={fade}:offset={offset:.2f}{label}")
-            prev = label
-        chains.append(f"{prev}format=yuv420p[vout]")
-        args += ["-filter_complex", ";".join(chains), "-map", "[vout]", "-map", f"{len(frames)}:a",
-                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-r", "30",
-                 "-c:a", "aac", "-shortest", "-movflags", "+faststart", str(out_path)]
+            img.convert("RGB").save(p)
+            entries.append((p.name, hold))
+            if i < len(frames) - 1:
+                nxt = frames[i + 1][0].convert("RGB")
+                for k in range(1, fade_steps + 1):
+                    q = Path(tmp) / f"f{i}_{k}.png"
+                    Image.blend(img.convert("RGB"), nxt, k / (fade_steps + 1)).save(q)
+                    entries.append((q.name, step))
+        total = sum(d for _, d in entries)
+        lines = []
+        for name, d in entries:
+            lines += [f"file '{name}'", f"duration {d:.3f}"]
+        lines.append(f"file '{entries[-1][0]}'")  # concat demuxer needs the last file repeated
+        (Path(tmp) / "list.txt").write_text("\n".join(lines) + "\n")
+        args = [ffmpeg, "-y", "-loglevel", "error", "-threads", "2",
+                "-f", "concat", "-safe", "0", "-i", str(Path(tmp) / "list.txt"),
+                "-f", "lavfi", "-t", f"{total:.2f}", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100",
+                "-vf", "scale=720:1280:flags=lanczos,fps=30,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-tune", "stillimage",
+                "-crf", "23", "-x264-params", "rc-lookahead=10", "-threads", "2",
+                "-c:a", "aac", "-shortest", "-movflags", "+faststart", str(out_path)]
         proc = await asyncio.create_subprocess_exec(*args, stderr=asyncio.subprocess.PIPE)
         _, err = await proc.communicate()
         if proc.returncode != 0:
-            raise RuntimeError(f"ffmpeg failed: {err.decode()[-500:]}")
+            hint = " (killed: likely out of memory)" if proc.returncode < 0 or proc.returncode == 137 else ""
+            raise RuntimeError(f"ffmpeg exit {proc.returncode}{hint}: {err.decode()[-400:]}")
 
 
 # ---- LINE rich menu and logo -------------------------------------------------
