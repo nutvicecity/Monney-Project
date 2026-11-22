@@ -159,3 +159,13 @@ def test_daily_limit(env):
     post_events(client, text_event("ขายกระเป๋า"))
     assert gen.calls == []
     assert "ใช้ครบ" in replies(sent)[0]
+
+
+def test_text_only_model_asks_for_description(env):
+    client, handler, gen, sent = env
+    gen.supports_images = False
+    post_events(client, image_event(), text_event("ช่วยเหลือ"))
+    assert gen.calls == []
+    out = replies(sent)
+    assert "อ่านรูปไม่ได้" in out[0]
+    assert "ส่งรูปสินค้า" not in out[1] and "พิมพ์คำอธิบายสินค้า" in out[1]

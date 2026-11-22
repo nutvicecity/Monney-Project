@@ -16,6 +16,9 @@ class Settings:
     promptpay_id: str
     admin_token: str
     omise_secret_key: str = ""
+    deepseek_api_key: str = ""
+    deepseek_model: str = "deepseek-chat"
+    anthropic_api_key: str = ""
     public_base_url: str = ""
 
     @property
@@ -35,5 +38,8 @@ def load_settings() -> Settings:
         promptpay_id=os.environ.get("PROMPTPAY_ID", ""),
         admin_token=os.environ.get("ADMIN_TOKEN", ""),
         omise_secret_key=os.environ.get("OMISE_SECRET_KEY", ""),
+        deepseek_api_key=os.environ.get("DEEPSEEK_API_KEY", ""),
+        deepseek_model=os.environ.get("DEEPSEEK_MODEL", "deepseek-chat"),
+        anthropic_api_key=os.environ.get("ANTHROPIC_API_KEY", ""),
         public_base_url=os.environ.get("PUBLIC_BASE_URL", "").rstrip("/"),
     )

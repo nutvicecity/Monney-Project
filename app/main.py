@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from .ai import ContentGenerator
 from .config import Settings, load_settings
 from .db import Database
+from .deepseek import DeepSeekGenerator, RoutingGenerator
 from .handlers import BotHandler
 from .line_api import LineClient, verify_signature
 from .omise import OmiseClient, OmiseError
@@ -22,6 +23,19 @@ from .payments import PaymentService
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("bot")
+
+
+def build_generator(settings: Settings):
+    claude = None
+    if settings.anthropic_api_key:
+        claude = ContentGenerator(anthropic.AsyncAnthropic(), settings.claude_model, settings.claude_effort)
+    if settings.deepseek_api_key:
+        log.info("Text -> DeepSeek (%s); images -> %s", settings.deepseek_model,
+                 "Claude" if claude else "not supported (set ANTHROPIC_API_KEY to enable)")
+        return RoutingGenerator(DeepSeekGenerator(settings.deepseek_api_key, settings.deepseek_model), claude)
+    if claude is None:
+        raise RuntimeError("Set DEEPSEEK_API_KEY or ANTHROPIC_API_KEY")
+    return claude
 
 
 def build_handler(settings: Settings) -> BotHandler:
@@ -36,7 +50,7 @@ def build_handler(settings: Settings) -> BotHandler:
         settings=settings,
         db=db,
         line=line,
-        generator=ContentGenerator(anthropic.AsyncAnthropic(), settings.claude_model, settings.claude_effort),
+        generator=build_generator(settings),
         payments=payments,
     )
 

@@ -38,6 +38,8 @@ class GenerationResult:
 
 
 class ContentGenerator:
+    supports_images = True
+
     def __init__(self, client: anthropic.AsyncAnthropic, model: str, effort: str = "low"):
         self._client = client
         self._model = model

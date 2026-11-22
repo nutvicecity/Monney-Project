@@ -5,6 +5,7 @@ import logging
 from .ai import ContentGenerator
 from .config import Settings
 from .db import Database
+from .deepseek import NO_IMAGE_TEXT
 from .line_api import LineClient
 from .payments import PaymentService
 
@@ -31,8 +32,10 @@ class BotHandler:
     def help_text(self) -> str:
         return (
             "สวัสดีค่ะ 👋 บอทนี้ช่วยเขียนคอนเทนต์ขายของให้อัตโนมัติ\n\n"
-            "📷 ส่งรูปสินค้า หรือ ✍️ พิมพ์คำอธิบายสินค้า (ชื่อ ราคา จุดเด่น)\n"
-            "แล้วรับได้ทันที: ชื่อสินค้าติด SEO, แคปชันขาย, สคริปต์คลิป TikTok และแฮชแท็ก\n\n"
+            + ("📷 ส่งรูปสินค้า หรือ ✍️ พิมพ์คำอธิบายสินค้า (ชื่อ ราคา จุดเด่น)\n"
+               if getattr(self.gen, "supports_images", True)
+               else "✍️ พิมพ์คำอธิบายสินค้า (ชื่อ ราคา ขนาด จุดเด่น)\n")
+            + "แล้วรับได้ทันที: ชื่อสินค้าติด SEO, แคปชันขาย, สคริปต์คลิป TikTok และแฮชแท็ก\n\n"
             "คำสั่ง:\n"
             "• สถานะ — ดูวันหมดอายุ\n"
             "• สมัคร — วิธีชำระเงิน\n"
@@ -132,6 +135,9 @@ class BotHandler:
 
         await self.line.show_loading(user_id)
         kind = "image" if image_message_id else "text"
+        if image_message_id and not getattr(self.gen, "supports_images", True):
+            await self.line.send(user_id, reply_token, NO_IMAGE_TEXT)
+            return
         if image_message_id:
             try:
                 image, media_type = await self.line.get_content(image_message_id)

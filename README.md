@@ -92,7 +92,18 @@ curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: applicati
 
 `/admin/activate` ยังใช้ได้เสมอ เช่น ตอนลูกค้าโอนตรงหรือตอนแจกสิทธิ์ฟรี
 
-## ตั้งค่าโมเดล
+## ตั้งค่าโมเดล AI
+
+ใส่ key อย่างน้อย 1 ตัว:
+
+| ตั้งค่า | ข้อความ | รูปภาพ |
+|---|---|---|
+| `DEEPSEEK_API_KEY` อย่างเดียว | DeepSeek | ❌ บอทขอให้ลูกค้าพิมพ์คำอธิบายแทน |
+| `DEEPSEEK_API_KEY` + `ANTHROPIC_API_KEY` | DeepSeek | Claude |
+| `ANTHROPIC_API_KEY` อย่างเดียว | Claude | Claude |
+
+DeepSeek API รับได้แค่ข้อความ อ่านรูปไม่ได้ จึงต้องใช้ Claude สำหรับรูปภาพ
+
 
 - ค่าเริ่มต้นคือ `CLAUDE_MODEL=claude-opus-5-5` และ `CLAUDE_EFFORT=low` เพราะงานนี้สั้นและต้องการตอบให้เร็ว
 - ถ้าอยากลดต้นทุนต่อครั้ง ลองเปลี่ยนเป็น `claude-sonnet-5-5` หรือ `claude-haiku-5-5` แล้วเทียบคุณภาพงานกับตัวอย่างจริงก่อนใช้
