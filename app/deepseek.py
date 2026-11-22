@@ -1,9 +1,12 @@
 """DeepSeek text generator, plus a router that sends images to a vision-capable model.
 
-DeepSeek's chat API is OpenAI-compatible and text-only, so photos go to Claude
-when an Anthropic key is configured; otherwise the bot asks for a text description.
+DeepSeek's chat API is OpenAI-compatible. Image input is opt-in (DEEPSEEK_VISION=true)
+and sent in the OpenAI format (image_url with a base64 data URL). When DeepSeek can't
+handle a photo, the router falls back to Claude if an Anthropic key is configured,
+otherwise the bot asks for a text description.
 """
 
+import base64
 import logging
 
 import httpx2 as httpx
@@ -17,30 +20,44 @@ BUSY = "ระบบขัดข้องชั่วคราว รบกว�
 
 
 class DeepSeekGenerator:
-    supports_images = False
-
-    def __init__(self, api_key: str, model: str = "deepseek-chat", http: httpx.AsyncClient | None = None):
+    def __init__(self, api_key: str, model: str = "deepseek-chat", http: httpx.AsyncClient | None = None,
+                 vision: bool = False, vision_model: str | None = None):
         self._http = http or httpx.AsyncClient(timeout=120.0)
         self._headers = {"Authorization": f"Bearer {api_key}"}
         self._model = model
+        self.supports_images = vision
+        self._vision_model = vision_model or model
 
     async def generate(self, *, text: str | None = None, image: bytes | None = None,
                        media_type: str = "image/jpeg") -> GenerationResult:
         if image is not None:
-            return GenerationResult(NO_IMAGE_TEXT, ok=False)
+            if not self.supports_images:
+                return GenerationResult(NO_IMAGE_TEXT, ok=False)
+            data_url = f"data:{media_type};base64,{base64.standard_b64encode(image).decode()}"
+            user_content = [
+                {"type": "image_url", "image_url": {"url": data_url}},
+                {"type": "text", "text": text or "ช่วยเขียนคอนเทนต์ขายสินค้าในรูปนี้ให้หน่อย"},
+            ]
+            model = self._vision_model
+        else:
+            user_content, model = text or "", self._model
         try:
             r = await self._http.post(API, headers=self._headers, json={
-                "model": self._model,
+                "model": model,
                 "max_tokens": 4000,
                 "messages": [
                     {"role": "system", "content": SYSTEM_PROMPT},
-                    {"role": "user", "content": text or ""},
+                    {"role": "user", "content": user_content},
                 ],
             })
         except httpx.HTTPError:
             log.exception("DeepSeek connection error")
             return GenerationResult(BUSY, ok=False)
 
+        if image is not None and r.status_code in (400, 422):
+            # Most likely this model doesn't accept images.
+            log.error("DeepSeek rejected an image (HTTP %s): %s", r.status_code, r.text[:500])
+            return GenerationResult(NO_IMAGE_TEXT, ok=False)
         if r.status_code == 429:
             return GenerationResult("ตอนนี้มีคนใช้งานเยอะ รบกวนลองใหม่อีกครั้งในอีก 1 นาทีนะคะ 🙏", ok=False)
         if r.status_code == 402:
@@ -67,17 +84,22 @@ NO_IMAGE_TEXT = (
 
 
 class RoutingGenerator:
-    """Text -> text_gen; images -> image_gen (or a polite 'please type it' reply)."""
+    """Text -> primary. Images -> primary if it reads images, else (or if it fails) -> fallback."""
 
-    def __init__(self, text_gen, image_gen=None):
-        self.text_gen = text_gen
-        self.image_gen = image_gen
-        self.supports_images = image_gen is not None
+    def __init__(self, primary, fallback=None):
+        self.primary = primary
+        self.fallback = fallback
+        self.supports_images = getattr(primary, "supports_images", False) or fallback is not None
 
     async def generate(self, *, text: str | None = None, image: bytes | None = None,
                        media_type: str = "image/jpeg") -> GenerationResult:
-        if image is not None:
-            if self.image_gen is None:
-                return GenerationResult(NO_IMAGE_TEXT, ok=False)
-            return await self.image_gen.generate(text=text, image=image, media_type=media_type)
-        return await self.text_gen.generate(text=text)
+        if image is None:
+            return await self.primary.generate(text=text)
+        if getattr(self.primary, "supports_images", False):
+            result = await self.primary.generate(text=text, image=image, media_type=media_type)
+            if result.ok or self.fallback is None:
+                return result
+            log.warning("Primary model failed on an image; falling back")
+        if self.fallback is None:
+            return GenerationResult(NO_IMAGE_TEXT, ok=False)
+        return await self.fallback.generate(text=text, image=image, media_type=media_type)

@@ -99,10 +99,13 @@ curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: applicati
 | ตั้งค่า | ข้อความ | รูปภาพ |
 |---|---|---|
 | `DEEPSEEK_API_KEY` อย่างเดียว | DeepSeek | ❌ บอทขอให้ลูกค้าพิมพ์คำอธิบายแทน |
-| `DEEPSEEK_API_KEY` + `ANTHROPIC_API_KEY` | DeepSeek | Claude |
+| `DEEPSEEK_API_KEY` + `DEEPSEEK_VISION=true` | DeepSeek | DeepSeek |
+| `DEEPSEEK_API_KEY` + `ANTHROPIC_API_KEY` | DeepSeek | Claude (หรือ DeepSeek ก่อน ถ้าเปิด `DEEPSEEK_VISION`) |
 | `ANTHROPIC_API_KEY` อย่างเดียว | Claude | Claude |
 
-DeepSeek API รับได้แค่ข้อความ อ่านรูปไม่ได้ จึงต้องใช้ Claude สำหรับรูปภาพ
+- `DEEPSEEK_VISION=true` ส่งรูปให้ DeepSeek ในรูปแบบ OpenAI (`image_url` + base64 data URL)
+- ถ้ารูปใช้โมเดลคนละตัวกับข้อความ ให้ตั้ง `DEEPSEEK_VISION_MODEL`
+- ถ้า DeepSeek อ่านรูปไม่สำเร็จ ระบบจะลองต่อด้วย Claude (ถ้ามี key) ถ้าไม่มี key จะขอให้ลูกค้าพิมพ์คำอธิบายแทน
 
 
 - ค่าเริ่มต้นคือ `CLAUDE_MODEL=claude-opus-5-5` และ `CLAUDE_EFFORT=low` เพราะงานนี้สั้นและต้องการตอบให้เร็ว

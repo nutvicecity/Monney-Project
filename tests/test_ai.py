@@ -52,11 +52,30 @@ from app.ai import GenerationResult  # noqa: E402
 from app.deepseek import NO_IMAGE_TEXT, DeepSeekGenerator, RoutingGenerator  # noqa: E402
 
 
-def deepseek(captured, status=200, body=None):
+def deepseek(captured, status=200, body=None, **kw):
     def handler(request: httpx2.Request):
         captured.append((request, json.loads(request.content)))
         return httpx2.Response(status, json=body or {})
-    return DeepSeekGenerator("sk-test", http=httpx2.AsyncClient(transport=httpx2.MockTransport(handler)))
+    return DeepSeekGenerator("sk-test", http=httpx2.AsyncClient(transport=httpx2.MockTransport(handler)), **kw)
+
+
+OK_BODY = {"choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}], "usage": {}}
+
+
+def test_deepseek_vision_sends_openai_image_format():
+    captured = []
+    gen = deepseek(captured, body=OK_BODY, vision=True, vision_model="my-vision-model")
+    result = asyncio.run(gen.generate(image=b"abc", media_type="image/png"))
+    body = captured[0][1]
+    assert result.ok and body["model"] == "my-vision-model"
+    part = body["messages"][1]["content"][0]
+    assert part == {"type": "image_url", "image_url": {"url": "data:image/png;base64,YWJj"}}
+
+
+def test_deepseek_without_vision_refuses_images_locally():
+    captured = []
+    result = asyncio.run(deepseek(captured).generate(image=b"abc"))
+    assert result.text == NO_IMAGE_TEXT and captured == []
 
 
 def test_deepseek_request_and_parse():
@@ -80,12 +99,21 @@ def test_deepseek_errors_are_friendly():
 
 
 class Stub:
-    def __init__(self, name):
-        self.name, self.calls = name, []
+    def __init__(self, name, supports_images=False, ok=True):
+        self.name, self.calls, self.supports_images, self.ok = name, [], supports_images, ok
 
     async def generate(self, **kw):
         self.calls.append(kw)
-        return GenerationResult(self.name, ok=True)
+        return GenerationResult(self.name, ok=self.ok)
+
+
+def test_routing_images_to_vision_primary_with_fallback_on_failure():
+    claude = Stub("claude")
+    assert asyncio.run(RoutingGenerator(Stub("ds", True), claude).generate(image=b"x")).text == "ds"
+    assert claude.calls == []
+    failing = RoutingGenerator(Stub("ds", True, ok=False), claude)
+    assert asyncio.run(failing.generate(image=b"x")).text == "claude"
+    assert RoutingGenerator(Stub("ds", True)).supports_images
 
 
 def test_routing_sends_images_to_claude_and_text_to_deepseek():
@@ -100,3 +128,8 @@ def test_routing_without_image_model():
     router = RoutingGenerator(Stub("deepseek"))
     assert not router.supports_images
     assert asyncio.run(router.generate(image=b"x")).text == NO_IMAGE_TEXT
+
+
+def test_deepseek_image_rejection_asks_for_text():
+    result = asyncio.run(deepseek([], status=400, vision=True).generate(image=b"x"))
+    assert result.text == NO_IMAGE_TEXT and not result.ok

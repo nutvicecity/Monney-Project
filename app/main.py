@@ -30,9 +30,14 @@ def build_generator(settings: Settings):
     if settings.anthropic_api_key:
         claude = ContentGenerator(anthropic.AsyncAnthropic(), settings.claude_model, settings.claude_effort)
     if settings.deepseek_api_key:
-        log.info("Text -> DeepSeek (%s); images -> %s", settings.deepseek_model,
-                 "Claude" if claude else "not supported (set ANTHROPIC_API_KEY to enable)")
-        return RoutingGenerator(DeepSeekGenerator(settings.deepseek_api_key, settings.deepseek_model), claude)
+        ds = DeepSeekGenerator(settings.deepseek_api_key, settings.deepseek_model,
+                               vision=settings.deepseek_vision,
+                               vision_model=settings.deepseek_vision_model or None)
+        images = "DeepSeek" if ds.supports_images else "not DeepSeek"
+        log.info("Text -> DeepSeek (%s); images -> %s%s", settings.deepseek_model, images,
+                 ", Claude as fallback" if claude else (", no fallback" if ds.supports_images else
+                                                       " (set DEEPSEEK_VISION=true or ANTHROPIC_API_KEY)"))
+        return RoutingGenerator(ds, claude)
     if claude is None:
         raise RuntimeError("Set DEEPSEEK_API_KEY or ANTHROPIC_API_KEY")
     return claude
