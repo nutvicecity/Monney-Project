@@ -47,14 +47,25 @@ def build_handler(settings: Settings) -> BotHandler:
     db = Database(settings.db_path)
     line = LineClient(settings.line_channel_access_token)
     payments = None
+    if settings.omise_secret_key and not settings.omise_secret_key.startswith("skey_"):
+        log.error("OMISE_SECRET_KEY must be the Secret key (skey_...), not the Public key (pkey_...)")
     if settings.omise_enabled:
         log.info("Omise payments ON (%s key), pay links at %s",
                  "test" if settings.omise_secret_key.startswith("skey_test_") else "live", settings.public_base_url)
         payments = PaymentService(settings, db, line, OmiseClient(settings.omise_secret_key))
     else:
-        missing = [n for n, v in (("OMISE_SECRET_KEY", settings.omise_secret_key),
+        missing = [n for n, v in (("OMISE_SECRET_KEY", settings.omise_secret_key.startswith("skey_")),
                                   ("PUBLIC_BASE_URL", settings.public_base_url)) if not v]
         log.info("Omise payments OFF (missing: %s): using manual slip checking", ", ".join(missing))
+        # Diagnose without printing secrets: env names exactly as spelled (repr shows stray
+        # spaces), value length, and only the non-secret key prefix (skey_test_ / skey_ / pkey_).
+        import os
+        for name, value in os.environ.items():
+            if "OMISE" in name.upper() or "BASE_URL" in name.upper():
+                v = value.strip()
+                shown = (v[:10] if v.startswith(("skey_test_", "pkey_test_")) else v[:5]) if "OMISE" in name.upper() \
+                    else v[:30]
+                log.info("  env %r: length=%d, starts with %r", name, len(value), shown)
     return BotHandler(
         settings=settings,
         db=db,

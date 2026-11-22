@@ -25,7 +25,7 @@ class Settings:
 
     @property
     def omise_enabled(self) -> bool:
-        return bool(self.omise_secret_key and self.public_base_url)
+        return bool(self.omise_secret_key.startswith("skey_") and self.public_base_url)
 
 
 def load_settings() -> Settings:
