@@ -48,9 +48,13 @@ def build_handler(settings: Settings) -> BotHandler:
     line = LineClient(settings.line_channel_access_token)
     payments = None
     if settings.omise_enabled:
+        log.info("Omise payments ON (%s key), pay links at %s",
+                 "test" if settings.omise_secret_key.startswith("skey_test_") else "live", settings.public_base_url)
         payments = PaymentService(settings, db, line, OmiseClient(settings.omise_secret_key))
     else:
-        log.info("OMISE_SECRET_KEY/PUBLIC_BASE_URL not set: using manual slip checking")
+        missing = [n for n, v in (("OMISE_SECRET_KEY", settings.omise_secret_key),
+                                  ("PUBLIC_BASE_URL", settings.public_base_url)) if not v]
+        log.info("Omise payments OFF (missing: %s): using manual slip checking", ", ".join(missing))
     return BotHandler(
         settings=settings,
         db=db,

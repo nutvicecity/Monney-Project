@@ -39,11 +39,11 @@ def load_settings() -> Settings:
         monthly_price_thb=int(os.environ.get("MONTHLY_PRICE_THB", "299")),
         promptpay_id=os.environ.get("PROMPTPAY_ID", ""),
         admin_token=os.environ.get("ADMIN_TOKEN", ""),
-        omise_secret_key=os.environ.get("OMISE_SECRET_KEY", ""),
+        omise_secret_key=os.environ.get("OMISE_SECRET_KEY", "").strip(),
         deepseek_api_key=os.environ.get("DEEPSEEK_API_KEY", ""),
         deepseek_model=os.environ.get("DEEPSEEK_MODEL", "deepseek-flash"),
         deepseek_vision=os.environ.get("DEEPSEEK_VISION", "true").lower() in ("1", "true", "yes"),
         deepseek_vision_model=os.environ.get("DEEPSEEK_VISION_MODEL", ""),
         anthropic_api_key=os.environ.get("ANTHROPIC_API_KEY", ""),
-        public_base_url=os.environ.get("PUBLIC_BASE_URL", "").rstrip("/"),
+        public_base_url=os.environ.get("PUBLIC_BASE_URL", "").strip().rstrip("/"),
     )
