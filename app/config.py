@@ -22,6 +22,10 @@ class Settings:
     deepseek_vision_model: str = ""
     anthropic_api_key: str = ""
     public_base_url: str = ""
+    admin_line_user_id: str = ""
+    line_bot_id: str = "@543tmnev"
+    marketing_daily: bool = True
+    marketing_hour: int = 8  # Bangkok time
 
     @property
     def omise_enabled(self) -> bool:
@@ -46,4 +50,8 @@ def load_settings() -> Settings:
         deepseek_vision_model=os.environ.get("DEEPSEEK_VISION_MODEL", ""),
         anthropic_api_key=os.environ.get("ANTHROPIC_API_KEY", ""),
         public_base_url=os.environ.get("PUBLIC_BASE_URL", "").strip().rstrip("/"),
+        admin_line_user_id=os.environ.get("ADMIN_LINE_USER_ID", "").strip(),
+        line_bot_id=os.environ.get("LINE_BOT_ID", "@543tmnev").strip(),
+        marketing_daily=os.environ.get("MARKETING_DAILY", "true").lower() in ("1", "true", "yes"),
+        marketing_hour=int(os.environ.get("MARKETING_HOUR", "8")),
     )

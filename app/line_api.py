@@ -73,3 +73,43 @@ class LineClient:
         r = await self._http.get(f"{DATA_API}/message/{message_id}/content", headers=self._headers)
         r.raise_for_status()
         return r.content, r.headers.get("content-type", "image/jpeg").split(";")[0]
+
+    async def push_messages(self, user_id: str, messages: list[dict]) -> bool:
+        r = await self._http.post(f"{API}/message/push", headers=self._headers,
+                                  json={"to": user_id, "messages": messages[:5]})
+        if r.status_code != 200:
+            log.warning("LINE push failed %s: %s", r.status_code, r.text)
+        return r.status_code == 200
+
+    async def push_video(self, user_id: str, video_url: str, preview_url: str, text: str) -> bool:
+        return await self.push_messages(user_id, [
+            {"type": "video", "originalContentUrl": video_url, "previewImageUrl": preview_url},
+            *split_text(text)[:4],
+        ])
+
+    # ---- rich menu ---------------------------------------------------------
+    async def setup_rich_menu(self, png: bytes, size: tuple[int, int], buttons: list[str],
+                              name: str = "main", chat_bar_text: str = "เมนู") -> str:
+        """Create a rich menu with equal-width buttons that send the given texts,
+        upload its image, make it the default for all users and delete older menus."""
+        w, h = size
+        col = w // len(buttons)
+        areas = [{"bounds": {"x": i * col, "y": 0, "width": col if i < len(buttons) - 1 else w - i * col,
+                             "height": h},
+                  "action": {"type": "message", "text": t}} for i, t in enumerate(buttons)]
+        r = await self._http.post(f"{API}/richmenu", headers=self._headers, json={
+            "size": {"width": w, "height": h}, "selected": True, "name": name,
+            "chatBarText": chat_bar_text, "areas": areas})
+        r.raise_for_status()
+        menu_id = r.json()["richMenuId"]
+        r = await self._http.post(f"{DATA_API}/richmenu/{menu_id}/content",
+                                  headers={**self._headers, "Content-Type": "image/png"}, content=png)
+        r.raise_for_status()
+        r = await self._http.post(f"{API}/user/all/richmenu/{menu_id}", headers=self._headers)
+        r.raise_for_status()
+        old = await self._http.get(f"{API}/richmenu/list", headers=self._headers)
+        if old.status_code == 200:
+            for m in old.json().get("richmenus", []):
+                if m.get("richMenuId") != menu_id:
+                    await self._http.delete(f"{API}/richmenu/{m['richMenuId']}", headers=self._headers)
+        return menu_id

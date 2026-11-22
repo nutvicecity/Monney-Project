@@ -3,13 +3,18 @@
 Run locally:  uvicorn app.main:app --reload --port 8000
 """
 
+import asyncio
 import json
 import logging
-from contextlib import asynccontextmanager
+import re
+import tempfile
+from contextlib import asynccontextmanager, suppress
+from datetime import datetime, timedelta
+from pathlib import Path
 
 import anthropic
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request, Response
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 
 from .ai import ContentGenerator
@@ -18,6 +23,7 @@ from .db import Database
 from .deepseek import DeepSeekGenerator, RoutingGenerator
 from .handlers import BotHandler
 from .line_api import LineClient, verify_signature
+from .marketing import BANGKOK, MarketingStudio
 from .omise import OmiseClient, OmiseError
 from .payments import PaymentService
 
@@ -57,24 +63,44 @@ def build_handler(settings: Settings) -> BotHandler:
         missing = [n for n, v in (("OMISE_SECRET_KEY", settings.omise_secret_key.startswith("skey_")),
                                   ("PUBLIC_BASE_URL", settings.public_base_url)) if not v]
         log.info("Omise payments OFF (missing: %s): using manual slip checking", ", ".join(missing))
-        # Diagnose without printing secrets: env names exactly as spelled (repr shows stray
-        # spaces), value length, and only the non-secret key prefix (skey_test_ / skey_ / pkey_).
-        import os
-        for name, value in os.environ.items():
-            if not name.isascii() or any(k in name.upper() for k in ("MISE", "SECRET", "SKEY")):
-                log.info("  env name %r (ascii=%s)", name, name.isascii())
-            if "OMISE" in name.upper() or "BASE_URL" in name.upper():
-                v = value.strip()
-                shown = (v[:10] if v.startswith(("skey_test_", "pkey_test_")) else v[:5]) if "OMISE" in name.upper() \
-                    else v[:30]
-                log.info("  env %r: length=%d, starts with %r", name, len(value), shown)
+    generator = build_generator(settings)
+    studio = None
+    if settings.public_base_url:
+        studio = MarketingStudio(generator, media_dir(settings), settings.public_base_url,
+                                 settings.line_bot_id, settings.trial_days)
     return BotHandler(
         settings=settings,
         db=db,
         line=line,
-        generator=build_generator(settings),
+        generator=generator,
         payments=payments,
+        studio=studio,
     )
+
+
+def media_dir(settings: Settings) -> Path:
+    """Generated clips live next to the database (on the persistent volume)."""
+    if settings.db_path == ":memory:":
+        return Path(tempfile.gettempdir()) / "bot-media"
+    return Path(settings.db_path).parent / "media"
+
+
+async def marketing_loop(h: BotHandler) -> None:
+    """Make one clip a day at MARKETING_HOUR (Bangkok) and send it to the admin.
+    At most one attempt per day, so a failing job can't loop or run up API costs."""
+    last_attempt = None
+    while True:
+        now = datetime.now(BANGKOK)
+        run_at = now.replace(hour=h.s.marketing_hour, minute=0, second=0, microsecond=0)
+        if now >= run_at and last_attempt != now.date() and not h.studio.made_today():
+            last_attempt = now.date()
+            try:
+                await h.send_marketing_clip()
+            except Exception:  # noqa: BLE001 - keep the scheduler alive
+                log.exception("Daily marketing clip failed")
+        now = datetime.now(BANGKOK)
+        next_run = run_at if now < run_at else run_at + timedelta(days=1)
+        await asyncio.sleep(max(60.0, (next_run - now).total_seconds()))
 
 
 def create_app(handler: BotHandler | None = None) -> FastAPI:
@@ -82,7 +108,18 @@ def create_app(handler: BotHandler | None = None) -> FastAPI:
     async def lifespan(app: FastAPI):
         if app.state.handler is None:
             app.state.handler = build_handler(load_settings())
+        h = app.state.handler
+        task = None
+        if h.studio and h.s.marketing_daily and h.s.admin_line_user_id:
+            log.info("Daily marketing clip at %02d:00 Bangkok -> admin", h.s.marketing_hour)
+            task = asyncio.create_task(marketing_loop(h))
+        elif h.studio and h.s.marketing_daily:
+            log.info("Daily marketing clip OFF: set ADMIN_LINE_USER_ID (send 'ไอดีฉัน' to the bot)")
         yield
+        if task:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
 
     app = FastAPI(title="LINE Sales Content Bot", lifespan=lifespan)
     app.state.handler = handler
@@ -94,6 +131,16 @@ def create_app(handler: BotHandler | None = None) -> FastAPI:
         token = request.app.state.handler.s.admin_token
         if not token or authorization != f"Bearer {token}":
             raise HTTPException(status_code=401, detail="unauthorized")
+
+    @app.get("/media/{name}")
+    async def media_file(name: str, h: BotHandler = Depends(get_handler)):
+        # Names are random (date + token), so links can't be guessed; no path traversal allowed.
+        if not h.studio or not re.fullmatch(r"\d{8}-[A-Za-z0-9_-]+\.(mp4|jpg)", name):
+            raise HTTPException(status_code=404)
+        path = h.studio.dir / name
+        if not path.is_file():
+            raise HTTPException(status_code=404)
+        return FileResponse(path, media_type="video/mp4" if name.endswith(".mp4") else "image/jpeg")
 
     @app.get("/health")
     async def health():

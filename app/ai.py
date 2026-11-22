@@ -13,6 +13,7 @@ SYSTEM_PROMPT = """คุณคือผู้ช่วยเขียนคอ�
 
 📌 ชื่อสินค้า (SEO)
 3 แบบ แต่ละแบบไม่เกิน 100 ตัวอักษร ใส่คำค้นที่คนไทยใช้ค้นหาจริง
+ห้ามใส่ราคา โปรโมชัน ค่าส่ง หรือคำว่า "ถูก/ลดราคา" ในชื่อสินค้า (Shopee และ Lazada ไม่ให้ใส่) ให้ใส่ราคาไว้ในแคปชันแทน
 
 📝 แคปชันขาย
 1 แคปชัน 4–6 บรรทัด เปิดด้วยปัญหาหรือความอยากของลูกค้า บอกจุดเด่น 3 ข้อ และปิดด้วยการชวนกดสั่ง
@@ -90,3 +91,18 @@ class ContentGenerator:
         if not out:
             return GenerationResult("ขออภัย ระบบสร้างคอนเทนต์ไม่สำเร็จ ลองใหม่อีกครั้งนะคะ", ok=False, **tokens)
         return GenerationResult(out, ok=True, **tokens)
+
+    async def complete(self, system: str, user: str, max_tokens: int = 4000) -> str:
+        """Plain text completion for internal jobs (e.g. marketing scripts). Raises on failure."""
+        response = await self._client.beta.messages.create(
+            model=self._model,
+            max_tokens=max_tokens,
+            betas=["server-side-fallback-2026-07-01"],
+            fallbacks="default",
+            output_config={"effort": self._effort},
+            system=system,
+            messages=[{"role": "user", "content": user}],
+        )
+        if response.stop_reason == "refusal":
+            raise RuntimeError("Claude declined the request")
+        return "\n".join(b.text for b in response.content if b.type == "text").strip()

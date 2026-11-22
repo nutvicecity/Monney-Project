@@ -77,6 +77,19 @@ class DeepSeekGenerator:
         return GenerationResult(out, ok=True, **tokens)
 
 
+    async def complete(self, system: str, user: str, max_tokens: int = 4000) -> str:
+        """Plain text completion for internal jobs (e.g. marketing scripts). Raises on failure."""
+        r = await self._http.post(API, headers=self._headers, json={
+            "model": self._model,
+            "max_tokens": max_tokens,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        })
+        if r.status_code != 200:
+            raise RuntimeError(f"DeepSeek HTTP {r.status_code}: {r.text[:300]}")
+        choice = (r.json().get("choices") or [{}])[0]
+        return ((choice.get("message") or {}).get("content") or "").strip()
+
+
 NO_IMAGE_TEXT = (
     "ตอนนี้บอทยังอ่านรูปไม่ได้ค่ะ 🙏\n"
     "รบกวนพิมพ์รายละเอียดสินค้าแทน เช่น ชื่อสินค้า ราคา ขนาด และจุดเด่น"
@@ -103,3 +116,6 @@ class RoutingGenerator:
         if self.fallback is None:
             return GenerationResult(NO_IMAGE_TEXT, ok=False)
         return await self.fallback.generate(text=text, image=image, media_type=media_type)
+
+    async def complete(self, system: str, user: str, max_tokens: int = 4000) -> str:
+        return await self.primary.complete(system, user, max_tokens)
