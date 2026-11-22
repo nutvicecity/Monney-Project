@@ -61,6 +61,8 @@ def build_handler(settings: Settings) -> BotHandler:
         # spaces), value length, and only the non-secret key prefix (skey_test_ / skey_ / pkey_).
         import os
         for name, value in os.environ.items():
+            if not name.isascii() or any(k in name.upper() for k in ("MISE", "SECRET", "SKEY")):
+                log.info("  env name %r (ascii=%s)", name, name.isascii())
             if "OMISE" in name.upper() or "BASE_URL" in name.upper():
                 v = value.strip()
                 shown = (v[:10] if v.startswith(("skey_test_", "pkey_test_")) else v[:5]) if "OMISE" in name.upper() \
