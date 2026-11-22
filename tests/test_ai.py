@@ -88,7 +88,7 @@ def test_deepseek_request_and_parse():
     req, body = captured[0]
     assert str(req.url) == "https://api.deepseek.com/chat/completions"
     assert req.headers["authorization"] == "Bearer sk-test"
-    assert body["model"] == "deepseek-chat"
+    assert body["model"] == "deepseek-flash"
     assert body["messages"][0]["role"] == "system" and body["messages"][1]["content"] == "ครีมกันแดด"
     assert result.ok and result.text == "📌 ชื่อสินค้า" and (result.input_tokens, result.output_tokens) == (30, 60)
 

@@ -17,8 +17,8 @@ class Settings:
     admin_token: str
     omise_secret_key: str = ""
     deepseek_api_key: str = ""
-    deepseek_model: str = "deepseek-chat"
-    deepseek_vision: bool = False
+    deepseek_model: str = "deepseek-flash"
+    deepseek_vision: bool = True
     deepseek_vision_model: str = ""
     anthropic_api_key: str = ""
     public_base_url: str = ""
@@ -41,8 +41,8 @@ def load_settings() -> Settings:
         admin_token=os.environ.get("ADMIN_TOKEN", ""),
         omise_secret_key=os.environ.get("OMISE_SECRET_KEY", ""),
         deepseek_api_key=os.environ.get("DEEPSEEK_API_KEY", ""),
-        deepseek_model=os.environ.get("DEEPSEEK_MODEL", "deepseek-chat"),
-        deepseek_vision=os.environ.get("DEEPSEEK_VISION", "").lower() in ("1", "true", "yes"),
+        deepseek_model=os.environ.get("DEEPSEEK_MODEL", "deepseek-flash"),
+        deepseek_vision=os.environ.get("DEEPSEEK_VISION", "true").lower() in ("1", "true", "yes"),
         deepseek_vision_model=os.environ.get("DEEPSEEK_VISION_MODEL", ""),
         anthropic_api_key=os.environ.get("ANTHROPIC_API_KEY", ""),
         public_base_url=os.environ.get("PUBLIC_BASE_URL", "").rstrip("/"),

@@ -20,7 +20,7 @@ BUSY = "ระบบขัดข้องชั่วคราว รบกว�
 
 
 class DeepSeekGenerator:
-    def __init__(self, api_key: str, model: str = "deepseek-chat", http: httpx.AsyncClient | None = None,
+    def __init__(self, api_key: str, model: str = "deepseek-flash", http: httpx.AsyncClient | None = None,
                  vision: bool = False, vision_model: str | None = None):
         self._http = http or httpx.AsyncClient(timeout=120.0)
         self._headers = {"Authorization": f"Bearer {api_key}"}
