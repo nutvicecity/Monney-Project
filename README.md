@@ -14,7 +14,8 @@
 |---|---|
 | ลูกค้าใหม่ | กดเพิ่มเพื่อนแล้วได้ทดลองใช้ฟรี 7 วันทันที |
 | ให้บริการ | ส่งรูปหรือข้อความไปให้ Claude แล้วตอบกลับในแชท |
-| หมดอายุ | แจ้งวิธีโอน PromptPay ให้เอง และถ้าลูกค้าส่งรูปมา ระบบจะบันทึกเป็นสลิปรอตรวจ |
+| รับเงิน | ลูกค้าพิมพ์ `สมัคร` แล้วได้ลิงก์ QR PromptPay จาก Omise พอจ่ายเสร็จระบบเปิดสิทธิ์และแจ้งใน LINE เอง |
+| หมดอายุ | แจ้งให้ลูกค้าพิมพ์ `สมัคร` (ถ้ายังไม่ได้ตั้งค่า Omise ระบบจะใช้โหมดตรวจสลิปเอง) |
 | คุมต้นทุน | จำกัดการใช้ต่อวัน (ทดลอง 10 ครั้ง, สมาชิก 60 ครั้ง) |
 | รายงาน | `/admin/stats` แสดงจำนวนผู้ใช้ สมาชิกที่จ่ายเงิน รายได้เดือนนี้ และ token ที่ใช้ |
 
@@ -43,13 +44,45 @@
 มี `Dockerfile` ให้แล้ว ใช้ได้กับ Railway, Render, Fly.io หรือ Google Cloud Run
 ต้องต่อ volume ไว้ที่ `/data` เพื่อให้ฐานข้อมูล SQLite ไม่หายตอน deploy ใหม่
 
+## รับเงินอัตโนมัติด้วย Omise
+
+1. สมัคร [Omise](https://dashboard.omise.co/) แล้วเปิดใช้ PromptPay
+2. ตั้งค่าใน `.env`
+   - `OMISE_SECRET_KEY`: ช่วงทดสอบใช้ `skey_test_...` พอใช้จริงค่อยเปลี่ยนเป็น `skey_...`
+   - `PUBLIC_BASE_URL`: ที่อยู่ HTTPS ของเซิร์ฟเวอร์ เช่น `https://mybot.example.com`
+3. ใน Omise Dashboard ตั้ง Webhook endpoint เป็น `https://<โดเมน>/webhooks/omise`
+
+ขั้นตอนที่เกิดขึ้น:
+
+```
+ลูกค้าพิมพ์ "สมัคร" → ระบบสร้าง charge PromptPay ที่ Omise → ส่งลิงก์ /pay/<token> ให้ลูกค้าใน LINE
+ลูกค้าเปิดลิงก์ → เห็น QR → สแกนจ่ายด้วยแอปธนาคาร
+Omise ส่ง webhook มา → ระบบถาม Omise อีกรอบว่าจ่ายแล้วจริงไหม → เปิดสิทธิ์ 30 วัน → แจ้งลูกค้าใน LINE
+```
+
+ระบบความปลอดภัยและกันพลาด:
+- **ไม่เชื่อข้อมูลใน webhook:** ระบบใช้แค่ charge id จาก webhook แล้วดึงสถานะจริงจาก Omise ด้วย secret key ทุกครั้ง
+  และต้องตรงกับที่ระบบบันทึกไว้ทั้งยอดเงิน (สตางค์) สกุลเงิน และ LINE user id ถึงจะเปิดสิทธิ์
+- **ไม่เปิดสิทธิ์ซ้ำ:** ถ้า Omise ส่ง webhook ซ้ำ charge เดิมจะไม่ถูกนับเป็นเงินเข้าสองครั้ง
+- **ถ้า webhook ไม่มา:** หน้า `/pay/<token>` จะเช็กสถานะกับ Omise เองทุก 10 วินาที
+  และแอดมินเรียก `/admin/reconcile` เพื่อเช็ก charge ที่ค้างอยู่ทั้งหมดได้
+- **พิมพ์ `สมัคร` ซ้ำ:** ภายใน 60 นาที ระบบจะส่ง QR เดิมให้ ไม่สร้าง charge ใหม่
+
+> ⚠️ ตอนเขียนโค้ดนี้ผมเปิดเอกสาร Omise ไม่ได้ (เครือข่ายถูกปิด) จึงเขียนตาม Omise API มาตรฐาน
+> (`POST /charges` ที่มี `source[type]=promptpay`, QR อยู่ที่ `source.scannable_code.image.download_uri`, webhook `charge.complete`)
+> **ก่อนเปิดใช้จริง ให้ทดสอบด้วย test key ให้ครบหนึ่งรอบ** ตั้งแต่สร้าง QR ไปจนถึงทำให้ charge เป็นสถานะจ่ายแล้วในโหมดทดสอบของ Omise
+> แล้วดูว่าบอทแจ้ง "ได้รับชำระเงินแล้ว" ใน LINE จริง
+
 ## งานแอดมิน (เดือนละ ~20 นาที)
 
 ```bash
 # ดูภาพรวม
 curl -H "Authorization: Bearer $ADMIN_TOKEN" https://<โดเมน>/admin/stats
 
-# ดูสลิปที่รอตรวจ (ตรวจยอดเงินในแอปธนาคาร)
+# เช็ก charge Omise ที่ค้างอยู่ (กันกรณี webhook หาย)
+curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://<โดเมน>/admin/reconcile
+
+# โหมดไม่มี Omise: ดูสลิปที่รอตรวจ (ตรวจยอดเงินในแอปธนาคาร)
 curl -H "Authorization: Bearer $ADMIN_TOKEN" https://<โดเมน>/admin/slips
 
 # เปิดสิทธิ์ 1 เดือน (ระบบจะแจ้งลูกค้าใน LINE ให้เอง)
@@ -57,8 +90,7 @@ curl -X POST -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: applicati
   -d '{"user_id": "Uxxxxxxxx", "months": 1}' https://<โดเมน>/admin/activate
 ```
 
-> ตอนนี้ยังต้องตรวจสลิปและกดเปิดสิทธิ์เอง ขั้นต่อไปคือต่อระบบรับเงินอัตโนมัติ (เช่น Omise PromptPay webhook)
-> เพื่อตัดงานส่วนนี้ออก
+`/admin/activate` ยังใช้ได้เสมอ เช่น ตอนลูกค้าโอนตรงหรือตอนแจกสิทธิ์ฟรี
 
 ## ตั้งค่าโมเดล
 
@@ -77,11 +109,13 @@ python -m pytest -q
 
 ```
 app/
-  main.py      FastAPI: /callback (LINE webhook), /admin/*
+  main.py      FastAPI: /callback (LINE webhook), /webhooks/omise, /pay/*, /admin/*
   handlers.py  ตรรกะบอท: คำสั่ง ช่วงทดลองใช้ การจำกัดการใช้ และสลิป
   ai.py        prompt และการเรียก Claude API
+  payments.py  ขั้นตอนรับเงิน: สร้าง QR ตรวจสอบการจ่าย และเปิดสิทธิ์
+  omise.py     ตัวเรียก Omise API
   line_api.py  ตรวจลายเซ็น LINE, reply/push และโหลดรูป
   db.py        SQLite: ผู้ใช้ การชำระเงิน สลิป และสถิติ
   config.py    อ่านค่าจาก environment variables
-tests/         pytest (จำลอง LINE และ Claude API)
+tests/         pytest (จำลอง LINE, Claude และ Omise API)
 ```

@@ -6,6 +6,7 @@ from .ai import ContentGenerator
 from .config import Settings
 from .db import Database
 from .line_api import LineClient
+from .payments import PaymentService
 
 log = logging.getLogger(__name__)
 
@@ -18,11 +19,13 @@ PAY_COMMANDS = {"สมัคร", "ชำระเงิน", "จ่ายเ�
 
 
 class BotHandler:
-    def __init__(self, settings: Settings, db: Database, line: LineClient, generator: ContentGenerator):
+    def __init__(self, settings: Settings, db: Database, line: LineClient, generator: ContentGenerator,
+                 payments: PaymentService | None = None):
         self.s = settings
         self.db = db
         self.line = line
         self.gen = generator
+        self.payments = payments  # None -> manual PromptPay + slip checking
 
     # ---- canned messages ----------------------------------------------
     def help_text(self) -> str:
@@ -40,6 +43,11 @@ class BotHandler:
         return f"🎉 ทดลองใช้ฟรี {self.s.trial_days} วัน เริ่มแล้ว!\n\n" + self.help_text()
 
     def pay_text(self) -> str:
+        if self.payments:
+            return (
+                f"💳 แพ็กเกจรายเดือน {self.s.monthly_price_thb} บาท / 30 วัน\n"
+                "พิมพ์ \"สมัคร\" เพื่อรับ QR PromptPay แล้วสแกนจ่ายได้เลย ระบบเปิดสิทธิ์ให้อัตโนมัติค่ะ"
+            )
         return (
             f"💳 แพ็กเกจรายเดือน {self.s.monthly_price_thb} บาท / 30 วัน\n\n"
             f"โอนผ่าน PromptPay: {self.s.promptpay_id or '[ยังไม่ได้ตั้งค่า]'}\n"
@@ -84,13 +92,18 @@ class BotHandler:
                 await self.line.send(user_id, reply_token, self.status_text(user_id))
                 return
             if key in PAY_COMMANDS:
-                await self.line.send(user_id, reply_token, self.pay_text())
+                self.db.get_or_create_user(user_id, self.s.trial_days)
+                text_out = await self.payments.checkout(user_id) if self.payments else self.pay_text()
+                await self.line.send(user_id, reply_token, text_out)
                 return
             await self._generate(user_id, reply_token, text=text)
             return
 
         if mtype == "image":
             status, _ = self.db.access_status(user_id, self.s.trial_days)
+            if status == "expired" and self.payments:
+                await self.line.send(user_id, reply_token, "⏰ สิทธิ์การใช้งานหมดแล้วค่ะ\n\n" + self.pay_text())
+                return
             if status == "expired":
                 # An expired user sending a picture is almost always a payment slip.
                 self.db.add_slip(user_id, message.get("id", ""))

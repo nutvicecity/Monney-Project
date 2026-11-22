@@ -15,6 +15,12 @@ class Settings:
     monthly_price_thb: int
     promptpay_id: str
     admin_token: str
+    omise_secret_key: str = ""
+    public_base_url: str = ""
+
+    @property
+    def omise_enabled(self) -> bool:
+        return bool(self.omise_secret_key and self.public_base_url)
 
 
 def load_settings() -> Settings:
@@ -28,4 +34,6 @@ def load_settings() -> Settings:
         monthly_price_thb=int(os.environ.get("MONTHLY_PRICE_THB", "299")),
         promptpay_id=os.environ.get("PROMPTPAY_ID", ""),
         admin_token=os.environ.get("ADMIN_TOKEN", ""),
+        omise_secret_key=os.environ.get("OMISE_SECRET_KEY", ""),
+        public_base_url=os.environ.get("PUBLIC_BASE_URL", "").rstrip("/"),
     )

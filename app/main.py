@@ -8,7 +8,8 @@ import logging
 from contextlib import asynccontextmanager
 
 import anthropic
-from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request, Response
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
 from .ai import ContentGenerator
@@ -16,17 +17,27 @@ from .config import Settings, load_settings
 from .db import Database
 from .handlers import BotHandler
 from .line_api import LineClient, verify_signature
+from .omise import OmiseClient, OmiseError
+from .payments import PaymentService
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("bot")
 
 
 def build_handler(settings: Settings) -> BotHandler:
+    db = Database(settings.db_path)
+    line = LineClient(settings.line_channel_access_token)
+    payments = None
+    if settings.omise_enabled:
+        payments = PaymentService(settings, db, line, OmiseClient(settings.omise_secret_key))
+    else:
+        log.info("OMISE_SECRET_KEY/PUBLIC_BASE_URL not set: using manual slip checking")
     return BotHandler(
         settings=settings,
-        db=Database(settings.db_path),
-        line=LineClient(settings.line_channel_access_token),
+        db=db,
+        line=line,
         generator=ContentGenerator(anthropic.AsyncAnthropic(), settings.claude_model, settings.claude_effort),
+        payments=payments,
     )
 
 
@@ -82,11 +93,89 @@ def create_app(handler: BotHandler | None = None) -> FastAPI:
     async def stats(h: BotHandler = Depends(get_handler)):
         return h.db.stats()
 
+    @app.post("/admin/reconcile", dependencies=[Depends(require_admin)])
+    async def reconcile(h: BotHandler = Depends(get_handler)):
+        """Re-check unpaid charges with Omise, in case a webhook was missed."""
+        if not h.payments:
+            raise HTTPException(status_code=400, detail="Omise is not configured")
+        results = {}
+        for charge in h.db.pending_charges():
+            try:
+                results[charge["charge_id"]] = await h.payments.confirm(charge["charge_id"])
+            except OmiseError as e:
+                results[charge["charge_id"]] = f"error: {e}"
+        return results
+
+    # ---- Omise ----------------------------------------------------------
+    @app.post("/webhooks/omise")
+    async def omise_webhook(request: Request, h: BotHandler = Depends(get_handler)):
+        if not h.payments:
+            raise HTTPException(status_code=404)
+        try:
+            event = json.loads(await request.body() or b"{}")
+        except ValueError:
+            raise HTTPException(status_code=400, detail="invalid json")
+        try:
+            result = await h.payments.handle_webhook(event)
+        except OmiseError:
+            log.exception("Omise lookup failed; asking Omise to retry")
+            raise HTTPException(status_code=502, detail="retry later")
+        log.info("Omise webhook %s -> %s", event.get("key"), result)
+        return {"result": result}
+
+    @app.get("/pay/{token}", response_class=HTMLResponse)
+    async def pay_page(token: str, h: BotHandler = Depends(get_handler)):
+        charge = h.db.get_charge(token=token) if h.payments else None
+        if charge is None:
+            raise HTTPException(status_code=404)
+        if charge["status"] == "pending":
+            try:  # also works as a fallback when the webhook is slow
+                await h.payments.confirm(charge["charge_id"])
+            except OmiseError:
+                log.warning("Could not refresh charge %s", charge["charge_id"])
+            charge = h.db.get_charge(token=token)
+        return _pay_html(charge)
+
+    @app.get("/pay/{token}/qr")
+    async def pay_qr(token: str, h: BotHandler = Depends(get_handler)):
+        charge = h.db.get_charge(token=token) if h.payments else None
+        if charge is None or not charge["qr_uri"] or charge["status"] != "pending":
+            raise HTTPException(status_code=404)
+        try:
+            content, media_type = await h.payments.omise.download(charge["qr_uri"])
+        except OmiseError:
+            raise HTTPException(status_code=502, detail="QR unavailable")
+        return Response(content=content, media_type=media_type, headers={"Cache-Control": "private, max-age=300"})
+
     @app.get("/admin/slips", dependencies=[Depends(require_admin)])
     async def slips(h: BotHandler = Depends(get_handler)):
         return h.db.pending_slips()
 
     return app
+
+
+def _pay_html(charge: dict) -> str:
+    status = charge["status"]
+    if status == "successful":
+        body = "<h1>✅ ชำระเงินเรียบร้อย</h1><p>กลับไปที่ LINE แล้วใช้งานต่อได้เลยค่ะ</p>"
+        refresh = ""
+    elif status == "pending":
+        body = (
+            f"<h1>สแกนจ่าย {charge['amount_thb']} บาท</h1>"
+            f'<img src="{charge["token"]}/qr" alt="QR PromptPay">'
+            "<p>เปิดแอปธนาคาร เลือกสแกน QR แล้วจ่ายได้เลย<br>หน้านี้จะอัปเดตเองเมื่อจ่ายสำเร็จ</p>"
+            "<p class=small>บนมือถือ: กดค้างที่รูปเพื่อบันทึก แล้วเลือกรูปจากแอปธนาคาร</p>"
+        )
+        refresh = '<meta http-equiv="refresh" content="10">'
+    else:
+        body = "<h1>QR นี้หมดอายุแล้ว</h1><p>กลับไปที่ LINE แล้วพิมพ์ \"สมัคร\" เพื่อรับ QR ใหม่ค่ะ</p>"
+        refresh = ""
+    return f"""<!doctype html><html lang="th"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">{refresh}
+<base href="/pay/"><title>ชำระเงิน</title>
+<style>body{{font-family:sans-serif;max-width:420px;margin:40px auto;padding:0 16px;text-align:center;
+background:#fff;color:#222}}img{{width:100%;max-width:320px}}.small{{font-size:13px;color:#666}}</style>
+</head><body>{body}</body></html>"""
 
 
 async def _safe_handle(h: BotHandler, event: dict) -> None:

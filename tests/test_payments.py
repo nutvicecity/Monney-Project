@@ -1,0 +1,168 @@
+import json
+from urllib.parse import parse_qs
+
+import httpx2
+import pytest
+from fastapi.testclient import TestClient
+
+from app.db import Database
+from app.handlers import BotHandler
+from app.line_api import LineClient
+from app.main import create_app
+from app.omise import OmiseClient
+from app.payments import PaymentService
+from tests.test_bot import FakeGenerator, expire, post_events, replies, settings, text_event
+
+QR = "https://api.omise.co/charges/chrg_test_1/documents/docu_1/downloads/qr"
+
+
+class FakeOmise:
+    """In-memory stand-in for api.omise.co."""
+
+    def __init__(self):
+        self.charges = {}
+        self.created = []
+        self.down = False
+
+    def __call__(self, request: httpx2.Request):
+        if self.down:
+            return httpx2.Response(503, json={"object": "error", "code": "service_unavailable", "message": "x"})
+        assert request.headers["authorization"].startswith("Basic ")
+        if request.method == "POST" and request.url.path == "/charges":
+            form = {k: v[0] for k, v in parse_qs(request.content.decode()).items()}
+            self.created.append(form)
+            cid = f"chrg_test_{len(self.created)}"
+            self.charges[cid] = {
+                "object": "charge", "id": cid, "amount": int(form["amount"]), "currency": "THB",
+                "status": "pending", "paid": False,
+                "metadata": {k[9:-1]: v for k, v in form.items() if k.startswith("metadata[")},
+                "source": {"type": "promptpay", "scannable_code": {"image": {"download_uri": QR}}},
+            }
+            return httpx2.Response(200, json=self.charges[cid])
+        if request.method == "GET" and request.url.path.startswith("/charges/") and request.url.path.count("/") == 2:
+            return httpx2.Response(200, json=self.charges[request.url.path.split("/")[2]])
+        if str(request.url) == QR:
+            return httpx2.Response(200, content=b"PNGDATA", headers={"content-type": "image/png"})
+        return httpx2.Response(404, json={"object": "error", "code": "not_found", "message": "nope"})
+
+    def pay(self, cid):
+        self.charges[cid].update(status="successful", paid=True)
+
+
+@pytest.fixture
+def env():
+    sent = []
+
+    def line_transport(request):
+        sent.append((request.url.path, json.loads(request.content or b"{}")))
+        return httpx2.Response(200, json={})
+
+    fake = FakeOmise()
+    s = settings(omise_secret_key="skey_test_x", public_base_url="https://bot.example.com")
+    db = Database(":memory:")
+    line = LineClient("tok", http=httpx2.AsyncClient(transport=httpx2.MockTransport(line_transport)))
+    omise = OmiseClient(s.omise_secret_key, http=httpx2.AsyncClient(transport=httpx2.MockTransport(fake)))
+    handler = BotHandler(s, db, line, FakeGenerator(), PaymentService(s, db, line, omise))
+    return TestClient(create_app(handler)), handler, fake, sent
+
+
+def checkout(client, sent):
+    post_events(client, text_event("สมัคร"))
+    msg = replies(sent)[-1]
+    link = next(line for line in msg.splitlines() if line.startswith("https://bot.example.com/pay/"))
+    return link.removeprefix("https://bot.example.com")
+
+
+def webhook(client, cid):
+    event = {"object": "event", "key": "charge.complete", "data": {"object": "charge", "id": cid}}
+    return client.post("/webhooks/omise", json=event)
+
+
+def test_checkout_creates_promptpay_charge(env):
+    client, handler, fake, sent = env
+    path = checkout(client, sent)
+    form = fake.created[0]
+    assert form["amount"] == "29900" and form["currency"] == "thb" and form["source[type]"] == "promptpay"
+    assert form["metadata[line_user_id]"] == "U1"
+    # Asking again reuses the unpaid QR.
+    assert checkout(client, sent) == path and len(fake.created) == 1
+
+
+def test_pay_page_and_qr(env):
+    client, _, _, sent = env
+    path = checkout(client, sent)
+    page = client.get(path)
+    assert page.status_code == 200 and "299 บาท" in page.text
+    qr = client.get(path + "/qr")
+    assert qr.content == b"PNGDATA" and qr.headers["content-type"] == "image/png"
+    assert client.get("/pay/not-a-token").status_code == 404
+
+
+def test_webhook_activates_once(env):
+    client, handler, fake, sent = env
+    expire(handler)
+    checkout(client, sent)
+    assert webhook(client, "chrg_test_1").json() == {"result": "pending"}  # not paid yet
+    fake.pay("chrg_test_1")
+    assert webhook(client, "chrg_test_1").json() == {"result": "activated"}
+    assert webhook(client, "chrg_test_1").json() == {"result": "already_processed"}
+    assert handler.db.access_status("U1", 7)[0] == "paid"
+    stats = handler.db.stats()
+    assert stats["paid_active"] == 1 and stats["revenue_this_month_thb"] == 299
+    assert sum("ได้รับชำระเงินแล้ว" in t for t in replies(sent)) == 1
+
+
+def test_forged_webhook_payload_is_not_trusted(env):
+    client, handler, fake, sent = env
+    expire(handler)
+    checkout(client, sent)
+    # The body claims success, but Omise still says pending.
+    forged = {"key": "charge.complete", "data": {"object": "charge", "id": "chrg_test_1",
+                                                 "status": "successful", "paid": True}}
+    assert client.post("/webhooks/omise", json=forged).json() == {"result": "pending"}
+    assert webhook(client, "chrg_unknown").json() == {"result": "unknown_charge"}
+    assert handler.db.access_status("U1", 7)[0] == "expired"
+
+
+def test_amount_mismatch_does_not_activate(env):
+    client, handler, fake, sent = env
+    expire(handler)
+    checkout(client, sent)
+    fake.pay("chrg_test_1")
+    fake.charges["chrg_test_1"]["amount"] = 100
+    assert webhook(client, "chrg_test_1").json() == {"result": "mismatch"}
+    assert handler.db.access_status("U1", 7)[0] == "expired"
+
+
+def test_omise_outage_asks_for_retry(env):
+    client, _, fake, sent = env
+    checkout(client, sent)
+    fake.down = True
+    assert webhook(client, "chrg_test_1").status_code == 502
+
+
+def test_pay_page_confirms_without_webhook_and_reconcile(env):
+    client, handler, fake, sent = env
+    path = checkout(client, sent)
+    fake.pay("chrg_test_1")
+    assert "ชำระเงินเรียบร้อย" in client.get(path).text
+    assert handler.db.access_status("U1", 7)[0] == "paid"
+    assert client.post("/admin/reconcile", headers={"authorization": "Bearer admin"}).json() == {}
+
+
+def test_reconcile_picks_up_missed_webhook(env):
+    client, handler, fake, sent = env
+    checkout(client, sent)
+    fake.pay("chrg_test_1")
+    r = client.post("/admin/reconcile", headers={"authorization": "Bearer admin"})
+    assert r.json() == {"chrg_test_1": "activated"}
+
+
+def test_expired_charge_page(env):
+    client, handler, fake, sent = env
+    path = checkout(client, sent)
+    fake.charges["chrg_test_1"]["status"] = "expired"
+    assert "หมดอายุ" in client.get(path).text
+    # A new checkout creates a fresh charge.
+    checkout(client, sent)
+    assert len(fake.created) == 2
