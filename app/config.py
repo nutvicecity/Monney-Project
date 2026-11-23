@@ -3,6 +3,8 @@
 import os
 from dataclasses import dataclass
 
+from .niches import Niche, get_niche
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -22,6 +24,7 @@ class Settings:
     deepseek_vision_model: str = ""
     anthropic_api_key: str = ""
     public_base_url: str = ""
+    niche: str = "seller"
     admin_line_user_id: str = ""
     line_bot_id: str = "@543tmnev"
     marketing_daily: bool = True
@@ -30,11 +33,16 @@ class Settings:
     reminder_hour: int = 10  # Bangkok time
 
     @property
+    def profile(self) -> Niche:
+        return get_niche(self.niche)
+
+    @property
     def omise_enabled(self) -> bool:
         return bool(self.omise_secret_key.startswith("skey_") and self.public_base_url)
 
 
 def load_settings() -> Settings:
+    niche = os.environ.get("NICHE", "seller").strip().lower()
     return Settings(
         line_channel_secret=os.environ.get("LINE_CHANNEL_SECRET", ""),
         line_channel_access_token=os.environ.get("LINE_CHANNEL_ACCESS_TOKEN", ""),
@@ -52,8 +60,10 @@ def load_settings() -> Settings:
         deepseek_vision_model=os.environ.get("DEEPSEEK_VISION_MODEL", ""),
         anthropic_api_key=os.environ.get("ANTHROPIC_API_KEY", ""),
         public_base_url=os.environ.get("PUBLIC_BASE_URL", "").strip().rstrip("/"),
+        niche=niche,
         admin_line_user_id=os.environ.get("ADMIN_LINE_USER_ID", "").strip(),
-        line_bot_id=os.environ.get("LINE_BOT_ID", "@543tmnev").strip(),
+        # The original bot's ID is only a safe default for that bot; other niches must set it.
+        line_bot_id=os.environ.get("LINE_BOT_ID", "@543tmnev" if niche == "seller" else "").strip(),
         marketing_daily=os.environ.get("MARKETING_DAILY", "true").lower() in ("1", "true", "yes"),
         marketing_hour=int(os.environ.get("MARKETING_HOUR", "8")),
         reminders_daily=os.environ.get("REMINDERS_DAILY", "true").lower() in ("1", "true", "yes"),

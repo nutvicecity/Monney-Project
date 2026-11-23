@@ -7,6 +7,7 @@ import re
 from .config import Settings
 from .db import Database
 from .line_api import LineClient
+from .niches import SELLER, Niche
 
 log = logging.getLogger(__name__)
 
@@ -37,9 +38,9 @@ def invite_text(code: str, line_id: str) -> str:
     )
 
 
-def share_text(code: str, line_id: str) -> str:
+def share_text(code: str, line_id: str, niche: Niche = SELLER) -> str:
     return (
-        "ใช้ AI เขียนแคปชันขายของ ชื่อสินค้า SEO และสคริปต์คลิปให้ในไม่ถึง 1 นาที ✨\n"
+        f"{niche.share_pitch}\n"
         f"เพิ่มเพื่อน LINE {line_id} แล้วพิมพ์ โค้ด {code} รับทดลองฟรีเพิ่ม {REFERRAL_BONUS_DAYS} วัน\n"
         f"https://line.me/R/ti/p/{line_id}"
     )
@@ -76,7 +77,7 @@ async def send_reminders(db: Database, line: LineClient, settings: Settings) -> 
         if stage == 1:
             text = (f"⏰ ช่วงทดลองใช้ฟรีจะหมดวันที่ {end.astimezone():%d/%m/%Y} แล้วนะคะ\n\n"
                     f"สมัครสมาชิกเพียง {price} บาท/เดือน (ตกวันละไม่ถึง {price // 30 + 1} บาท)\n"
-                    "เขียนแคปชันได้ไม่อั้นทุกวัน (สูงสุดวันละ 60 ครั้ง)\n\n"
+                    f"{settings.profile.unlimited_line}\n\n"
                     "💡 หรือชวนเพื่อนแม่ค้ามาใช้ พิมพ์ \"ชวนเพื่อน\" รับฟรีเพิ่ม 7 วัน")
         else:
             text = ("ช่วงทดลองใช้ฟรีหมดแล้วค่ะ 🙏 ขอบคุณที่ลองใช้นะคะ\n\n"

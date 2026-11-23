@@ -35,11 +35,14 @@ log = logging.getLogger("bot")
 def build_generator(settings: Settings):
     claude = None
     if settings.anthropic_api_key:
-        claude = ContentGenerator(anthropic.AsyncAnthropic(), settings.claude_model, settings.claude_effort)
+        claude = ContentGenerator(anthropic.AsyncAnthropic(), settings.claude_model, settings.claude_effort,
+                                  system=settings.profile.content_prompt,
+                                  max_tokens=max(8000, settings.profile.max_tokens))
     if settings.deepseek_api_key:
         ds = DeepSeekGenerator(settings.deepseek_api_key, settings.deepseek_model,
                                vision=settings.deepseek_vision,
-                               vision_model=settings.deepseek_vision_model or None)
+                               vision_model=settings.deepseek_vision_model or None,
+                               system=settings.profile.content_prompt, max_tokens=settings.profile.max_tokens)
         images = "DeepSeek" if ds.supports_images else "not DeepSeek"
         log.info("Text -> DeepSeek (%s); images -> %s%s", settings.deepseek_model, images,
                  ", Claude as fallback" if claude else (", no fallback" if ds.supports_images else
@@ -51,6 +54,7 @@ def build_generator(settings: Settings):
 
 
 def build_handler(settings: Settings) -> BotHandler:
+    log.info("Niche: %s (%s), LINE %s", settings.profile.key, settings.profile.brand, settings.line_bot_id)
     db = Database(settings.db_path)
     line = LineClient(settings.line_channel_access_token)
     payments = None
@@ -66,9 +70,11 @@ def build_handler(settings: Settings) -> BotHandler:
         log.info("Omise payments OFF (missing: %s): using manual slip checking", ", ".join(missing))
     generator = build_generator(settings)
     studio = None
-    if settings.public_base_url:
+    if not settings.line_bot_id:
+        log.warning("LINE_BOT_ID is not set: marketing clips are off (set it to this bot's @id)")
+    elif settings.public_base_url:
         studio = MarketingStudio(generator, media_dir(settings), settings.public_base_url,
-                                 settings.line_bot_id, settings.trial_days)
+                                 settings.line_bot_id, settings.trial_days, settings.profile)
     return BotHandler(
         settings=settings,
         db=db,
@@ -104,6 +110,19 @@ async def daily_loop(name: str, hour: int, job, already_done=lambda: False) -> N
         await asyncio.sleep(max(60.0, (next_run - now).total_seconds()))
 
 
+async def reconcile_loop(h: BotHandler, every: float = 60.0) -> None:
+    """Ask Omise about unpaid QR charges every minute. Omise allows one webhook URL per
+    account, so with several bots only one gets webhooks; this keeps the others (and any
+    missed webhook) activating customers within about a minute."""
+    while True:
+        await asyncio.sleep(every)
+        for charge in h.db.pending_charges(max_age_hours=24):
+            try:
+                await h.payments.confirm(charge["charge_id"])
+            except Exception:  # noqa: BLE001 - try again next round
+                log.warning("Reconcile failed for %s", charge["charge_id"], exc_info=True)
+
+
 def create_app(handler: BotHandler | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -117,6 +136,8 @@ def create_app(handler: BotHandler | None = None) -> FastAPI:
                 "marketing", h.s.marketing_hour, h.send_marketing_clip, h.studio.made_today)))
         elif h.studio and h.s.marketing_daily:
             log.info("Daily marketing clip OFF: set ADMIN_LINE_USER_ID (send 'ไอดีฉัน' to the bot)")
+        if h.payments:
+            tasks.append(asyncio.create_task(reconcile_loop(h)))
         if h.s.reminders_daily:
             log.info("Daily expiry reminders at %02d:00 Bangkok", h.s.reminder_hour)
             tasks.append(asyncio.create_task(daily_loop(

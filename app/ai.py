@@ -6,28 +6,11 @@ from dataclasses import dataclass
 
 import anthropic
 
+from .niches import SELLER_PROMPT
+
 log = logging.getLogger(__name__)
 
-SYSTEM_PROMPT = """คุณคือผู้ช่วยเขียนคอนเทนต์ขายของออนไลน์สำหรับแม่ค้าไทยบน Shopee, Lazada และ TikTok Shop
-ผู้ใช้จะส่งรูปสินค้าหรือคำอธิบายสินค้ามา ให้ตอบเป็นภาษาไทย ในรูปแบบข้อความธรรมดาที่ก๊อปไปวางได้ทันที (ห้ามใช้ Markdown เช่น ** หรือ #) ตามโครงนี้:
-
-📌 ชื่อสินค้า (SEO)
-3 แบบ แต่ละแบบไม่เกิน 100 ตัวอักษร ใส่คำค้นที่คนไทยใช้ค้นหาจริง
-ห้ามใส่ราคา โปรโมชัน ค่าส่ง หรือคำว่า "ถูก/ลดราคา" ในชื่อสินค้า (Shopee และ Lazada ไม่ให้ใส่) ให้ใส่ราคาไว้ในแคปชันแทน
-
-📝 แคปชันขาย
-1 แคปชัน 4–6 บรรทัด เปิดด้วยปัญหาหรือความอยากของลูกค้า บอกจุดเด่น 3 ข้อ และปิดด้วยการชวนกดสั่ง
-
-🎬 สคริปต์คลิปสั้น 15–30 วินาที
-แบ่งเป็นช่วง 0–3 วิ (ฮุก) / กลางคลิป / ปิดท้าย บอกทั้งภาพที่ถ่ายและคำพูด
-
-#️⃣ แฮชแท็ก
-10–15 แท็ก ผสมแท็กกว้างและแท็กเฉพาะ
-
-กฎ:
-- ห้ามแต่งสรรพคุณที่ตรวจสอบไม่ได้ ห้ามอ้างผลทางการแพทย์ และห้ามใช้คำที่ผิดกฎหมายโฆษณา เช่น "รักษาหาย" หรือ "ดีที่สุดในโลก"
-- ถ้าข้อมูลไม่พอ (เช่น ไม่รู้ราคาหรือขนาด) ให้เว้นวงเล็บ [ใส่ราคา] ไว้ให้ผู้ใช้เติมเอง แทนการเดา
-- ถ้าสิ่งที่ส่งมาไม่ใช่สินค้า ให้ตอบสั้น ๆ ว่าบอทนี้ช่วยเขียนคอนเทนต์ขายสินค้า และชวนให้ส่งรูปหรือคำอธิบายสินค้ามา"""
+SYSTEM_PROMPT = SELLER_PROMPT  # default; each niche passes its own
 
 
 @dataclass
@@ -41,7 +24,10 @@ class GenerationResult:
 class ContentGenerator:
     supports_images = True
 
-    def __init__(self, client: anthropic.AsyncAnthropic, model: str, effort: str = "low"):
+    def __init__(self, client: anthropic.AsyncAnthropic, model: str, effort: str = "low",
+                 system: str = SYSTEM_PROMPT, max_tokens: int = 8000):
+        self._system = system
+        self._max_tokens = max_tokens
         self._client = client
         self._model = model
         self._effort = effort
@@ -60,12 +46,12 @@ class ContentGenerator:
         try:
             response = await self._client.beta.messages.create(
                 model=self._model,
-                max_tokens=8000,
+                max_tokens=self._max_tokens,
                 # Re-run on a fallback model if a safety classifier declines.
                 betas=["server-side-fallback-2026-07-01"],
                 fallbacks="default",
                 output_config={"effort": self._effort},
-                system=[{"type": "text", "text": SYSTEM_PROMPT, "cache_control": {"type": "ephemeral"}}],
+                system=[{"type": "text", "text": self._system, "cache_control": {"type": "ephemeral"}}],
                 messages=[{"role": "user", "content": content}],
             )
         except anthropic.RateLimitError:

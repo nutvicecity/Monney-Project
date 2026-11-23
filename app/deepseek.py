@@ -21,7 +21,10 @@ BUSY = "ระบบขัดข้องชั่วคราว รบกว�
 
 class DeepSeekGenerator:
     def __init__(self, api_key: str, model: str = "deepseek-flash", http: httpx.AsyncClient | None = None,
-                 vision: bool = False, vision_model: str | None = None):
+                 vision: bool = False, vision_model: str | None = None,
+                 system: str = SYSTEM_PROMPT, max_tokens: int = 4000):
+        self._system = system
+        self._max_tokens = max_tokens
         self._http = http or httpx.AsyncClient(timeout=120.0)
         self._headers = {"Authorization": f"Bearer {api_key}"}
         self._model = model
@@ -44,9 +47,9 @@ class DeepSeekGenerator:
         try:
             r = await self._http.post(API, headers=self._headers, json={
                 "model": model,
-                "max_tokens": 4000,
+                "max_tokens": self._max_tokens,
                 "messages": [
-                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "system", "content": self._system},
                     {"role": "user", "content": user_content},
                 ],
             })
