@@ -136,62 +136,77 @@ def _gradient(size: tuple[int, int], top, bottom) -> Image.Image:
     return img
 
 
-def _brand_bar(d: ImageDraw.ImageDraw, line_id: str) -> None:
+def _tint(rgb, amount: float) -> tuple[int, int, int]:
+    """Mix a colour with white (amount=0.9 -> very light)."""
+    return tuple(int(c + (255 - c) * amount) for c in rgb)
+
+
+def _niche(niche):
+    if niche is None:
+        from .niches import SELLER
+        return SELLER
+    return niche
+
+
+def _brand_bar(d: ImageDraw.ImageDraw, line_id: str, niche) -> None:
     d.rounded_rectangle((60, 60, W - 60, 170), radius=55, fill=WHITE)
-    d.text((110, 82), "แคปชันขายดี AI", font=font(54), fill=GREEN)
+    d.text((110, 82), niche.brand, font=font(54), fill=niche.primary)
     if line_id:
         f = font(40, bold=False)
         d.text((W - 110 - f.getlength(f"LINE {line_id}"), 92), f"LINE {line_id}", font=f, fill=MUTED)
 
 
 # ---- marketing clip scenes ---------------------------------------------------
-def scene_hook(hook: str, pain: str, line_id: str) -> Image.Image:
+def scene_hook(hook: str, pain: str, line_id: str, niche=None) -> Image.Image:
+    niche = _niche(niche)
     img = _gradient((W, H), DARK, (31, 41, 80))
     d = ImageDraw.Draw(img)
-    _brand_bar(d, line_id)
+    _brand_bar(d, line_id, niche)
     y = draw_block(d, hook, (120, True), 80, 640, W - 160, YELLOW, align="center", max_lines=4)
     draw_block(d, pain, (64, False), 100, y + 60, W - 200, WHITE, align="center", max_lines=4)
     return img
 
 
-def scene_input(product: str, line_id: str) -> Image.Image:
+def scene_input(product: str, line_id: str, niche=None) -> Image.Image:
+    niche = _niche(niche)
     img = _gradient((W, H), CREAM, (255, 236, 200))
     d = ImageDraw.Draw(img)
-    _brand_bar(d, line_id)
-    draw_block(d, "แค่พิมพ์ หรือส่งรูปสินค้า", font(76), 80, 330, W - 160, INK, align="center")
-    d.rounded_rectangle((300, 520, W - 80, 1020), radius=48, fill=GREEN)  # user's chat bubble
+    _brand_bar(d, line_id, niche)
+    draw_block(d, niche.scene_input_title, (76, True), 80, 330, W - 160, INK, align="center", max_lines=2)
+    d.rounded_rectangle((300, 520, W - 80, 1020), radius=48, fill=niche.primary)  # user's chat bubble
     draw_block(d, product, (64, True), 350, 580, W - 480, WHITE, max_lines=6)
     draw_block(d, "รอไม่ถึง 1 นาที...", font(64, bold=False), 80, 1200, W - 160, MUTED, align="center")
     return img
 
 
-def scene_output(title: str, caption_lines: list[str], shown: int, line_id: str) -> Image.Image:
-    img = _gradient((W, H), (236, 253, 243), (209, 250, 229))
+def scene_output(title: str, caption_lines: list[str], shown: int, line_id: str, niche=None) -> Image.Image:
+    niche = _niche(niche)
+    img = _gradient((W, H), _tint(niche.primary, 0.92), _tint(niche.primary, 0.82))
     d = ImageDraw.Draw(img)
-    _brand_bar(d, line_id)
+    _brand_bar(d, line_id, niche)
     d.rounded_rectangle((60, 260, W - 220, H - 260), radius=48, fill=WHITE)  # bot's chat bubble
     x, maxw = 110, W - 380
-    y = draw_block(d, "ชื่อสินค้า (SEO)", font(50), x, 310, maxw, GREEN)
+    label1, label2 = niche.scene_output_labels
+    y = draw_block(d, label1, font(50), x, 310, maxw, niche.primary)
     y = draw_block(d, title, (56, True), x, y + 10, maxw, INK, max_lines=4)
-    y = draw_block(d, "แคปชันขาย", font(50), x, y + 50, maxw, GREEN)
+    y = draw_block(d, label2, font(50), x, y + 50, maxw, niche.primary)
     for line in caption_lines[:shown]:
         y = draw_block(d, line, (50, False), x, y + 14, maxw, INK, max_lines=3)
     return img
 
 
-def scene_cta(line_id: str, trial_days: int) -> Image.Image:
-    img = _gradient((W, H), GREEN, (4, 120, 60))
+def scene_cta(line_id: str, trial_days: int, niche=None) -> Image.Image:
+    niche = _niche(niche)
+    img = _gradient((W, H), niche.primary, niche.primary_dark)
     d = ImageDraw.Draw(img)
-    y = draw_block(d, "ให้ AI เขียน แคปชันขายของให้", (84, True), 80, 460, W - 160, WHITE, align="center",
-                   max_lines=2)
+    y = draw_block(d, niche.cta_headline, (84, True), 80, 460, W - 160, WHITE, align="center", max_lines=2)
     y = draw_block(d, f"ทดลองฟรี {trial_days} วัน", font(110), 80, y + 60, W - 160, YELLOW, align="center")
     top = y + 80
     f1, f2 = font(62), font(84)
     d.rounded_rectangle((120, top, W - 120, top + 300), radius=80, fill=WHITE)
     d.text((W / 2, top + 85), "เพิ่มเพื่อน LINE", font=f1, fill=INK, anchor="mm")
-    d.text((W / 2, top + 200), line_id, font=f2, fill=GREEN, anchor="mm")
-    draw_block(d, "ชื่อสินค้า SEO · แคปชัน · สคริปต์คลิป · แฮชแท็ก", (46, False),
-               80, top + 400, W - 160, WHITE, align="center", max_lines=2)
+    d.text((W / 2, top + 200), line_id, font=f2, fill=niche.primary, anchor="mm")
+    draw_block(d, niche.cta_features, (46, False), 80, top + 400, W - 160, WHITE, align="center", max_lines=2)
     return img
 
 
@@ -241,38 +256,54 @@ async def encode_video(frames: list[tuple[Image.Image, float]], out_path: Path, 
 
 # ---- LINE rich menu and logo -------------------------------------------------
 RICH_MENU_SIZE = (2500, 843)
-RICH_MENU_BUTTONS = [  # (label, sub-label, text the button sends)
-    ("วิธีใช้", "ส่งรูป/พิมพ์สินค้า", "ช่วยเหลือ"),
-    ("สถานะ", "ดูวันหมดอายุ", "สถานะ"),
-    ("ชวนเพื่อน", "ฟรีเพิ่ม 7 วัน", "ชวนเพื่อน"),
-    ("สมัคร", "จ่ายผ่าน QR", "สมัคร"),
-]
 
 
-def rich_menu_image() -> Image.Image:
+def rich_menu_buttons(niche=None) -> list[tuple[str, str, str]]:
+    """(label, sub-label, text the button sends)"""
+    niche = _niche(niche)
+    return [
+        ("วิธีใช้", niche.menu_how_sub, "ช่วยเหลือ"),
+        ("สถานะ", "ดูวันหมดอายุ", "สถานะ"),
+        ("ชวนเพื่อน", "ฟรีเพิ่ม 7 วัน", "ชวนเพื่อน"),
+        ("สมัคร", "จ่ายผ่าน QR", "สมัคร"),
+    ]
+
+
+RICH_MENU_BUTTONS = rich_menu_buttons()
+
+
+def rich_menu_image(niche=None) -> Image.Image:
+    niche = _niche(niche)
+    buttons = rich_menu_buttons(niche)
     w, h = RICH_MENU_SIZE
     img = Image.new("RGB", RICH_MENU_SIZE, WHITE)
     d = ImageDraw.Draw(img)
-    col = w // len(RICH_MENU_BUTTONS)
-    for i, (label, sub, _) in enumerate(RICH_MENU_BUTTONS):
+    col = w // len(buttons)
+    main = niche.primary
+    for i, (label, sub, _) in enumerate(buttons):
         x0 = i * col
-        bg = GREEN if i == len(RICH_MENU_BUTTONS) - 1 else (243, 244, 246)
-        fg = WHITE if bg == GREEN else INK
+        highlight = i == len(buttons) - 1
+        bg = main if highlight else (243, 244, 246)
+        fg = WHITE if highlight else INK
         d.rounded_rectangle((x0 + 30, 30, x0 + col - 30, h - 30), radius=60, fill=bg)
         cx, cy = x0 + col // 2, 270
-        d.ellipse((cx - 110, cy - 110, cx + 110, cy + 110), fill=WHITE if bg == GREEN else GREEN)
-        d.text((cx, cy), str(i + 1), font=font(130), fill=GREEN if bg == GREEN else WHITE, anchor="mm")
+        d.ellipse((cx - 110, cy - 110, cx + 110, cy + 110), fill=WHITE if highlight else main)
+        d.text((cx, cy), str(i + 1), font=font(130), fill=main if highlight else WHITE, anchor="mm")
         d.text((cx, 520), label, font=fit_font(label, col - 110, 120, 1), fill=fg, anchor="mm")
         d.text((cx, 670), sub, font=fit_font(sub, col - 110, 70, 1, bold=False), fill=fg, anchor="mm")
     return img
 
 
-def logo_image(size: int = 1040) -> Image.Image:
-    img = _gradient((size, size), GREEN, (4, 120, 60))
+def logo_image(size: int = 1040, niche=None) -> Image.Image:
+    niche = _niche(niche)
+    img = _gradient((size, size), niche.primary, niche.primary_dark)
     d = ImageDraw.Draw(img)
     s = size / 1040
-    d.text((size / 2, size * 0.36), "แคปชัน", font=font(int(230 * s)), fill=WHITE, anchor="mm")
-    d.text((size / 2, size * 0.60), "ขายดี", font=font(int(230 * s)), fill=YELLOW, anchor="mm")
+    top, bottom = niche.logo_lines
+    d.text((size / 2, size * 0.36), top, font=fit_font(top, int(size * 0.84), int(230 * s), 1), fill=WHITE,
+           anchor="mm")
+    d.text((size / 2, size * 0.60), bottom, font=fit_font(bottom, int(size * 0.84), int(230 * s), 1),
+           fill=YELLOW, anchor="mm")
     d.rounded_rectangle((size * 0.36, size * 0.75, size * 0.64, size * 0.88), radius=int(60 * s), fill=WHITE)
-    d.text((size / 2, size * 0.815), "AI", font=font(int(110 * s)), fill=GREEN, anchor="mm")
+    d.text((size / 2, size * 0.815), "AI", font=font(int(110 * s)), fill=niche.primary, anchor="mm")
     return img

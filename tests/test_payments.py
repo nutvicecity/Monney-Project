@@ -166,3 +166,22 @@ def test_expired_charge_page(env):
     # A new checkout creates a fresh charge.
     checkout(client, sent)
     assert len(fake.created) == 2
+
+
+def test_reconcile_loop_activates_without_webhook(env):
+    import asyncio
+    from app.main import reconcile_loop
+    client, handler, fake, sent = env
+    checkout(client, sent)
+    fake.pay("chrg_test_1")
+
+    async def run_once():
+        task = asyncio.create_task(reconcile_loop(handler, every=0.01))
+        for _ in range(100):
+            await asyncio.sleep(0.01)
+            if handler.db.access_status("U1", 7)[0] == "paid":
+                break
+        task.cancel()
+
+    asyncio.run(run_once())
+    assert handler.db.access_status("U1", 7)[0] == "paid"

@@ -44,12 +44,12 @@ class BotHandler:
 
     # ---- canned messages ----------------------------------------------
     def help_text(self) -> str:
+        n = self.s.profile
+        how = n.photo_hint if getattr(self.gen, "supports_images", True) else n.text_hint
         return (
-            "สวัสดีค่ะ 👋 บอทนี้ช่วยเขียนคอนเทนต์ขายของให้อัตโนมัติ\n\n"
-            + ("📷 ส่งรูปสินค้า หรือ ✍️ พิมพ์คำอธิบายสินค้า (ชื่อ ราคา จุดเด่น)\n"
-               if getattr(self.gen, "supports_images", True)
-               else "✍️ พิมพ์คำอธิบายสินค้า (ชื่อ ราคา ขนาด จุดเด่น)\n")
-            + "แล้วรับได้ทันที: ชื่อสินค้าติด SEO, แคปชันขาย, สคริปต์คลิป TikTok และแฮชแท็ก\n\n"
+            f"สวัสดีค่ะ 👋 {n.intro}\n\n"
+            f"{how}\n"
+            "แล้วรับได้ทันที:\n" + "\n".join(n.deliverables) + "\n\n"
             "คำสั่ง:\n"
             "• สถานะ — ดูวันหมดอายุ\n"
             "• สมัคร — วิธีชำระเงิน\n"
@@ -58,19 +58,15 @@ class BotHandler:
         )
 
     def welcome_text(self) -> str:
-        how = ("ส่งรูปสินค้ามา 1 รูป หรือพิมพ์รายละเอียดสั้น ๆ" if getattr(self.gen, "supports_images", True)
-               else "พิมพ์รายละเอียดสินค้าสั้น ๆ")
+        n = self.s.profile
+        how = n.photo_hint if getattr(self.gen, "supports_images", True) else n.text_hint
         return (
-            f"🎉 ยินดีต้อนรับค่ะ! ทดลองใช้ฟรี {self.s.trial_days} วัน เริ่มแล้ว\n\n"
+            f"🎉 ยินดีต้อนรับสู่ {n.brand} ค่ะ! ทดลองใช้ฟรี {self.s.trial_days} วัน เริ่มแล้ว\n\n"
             f"วิธีใช้ง่ายมาก: {how}\n"
-            "แล้วรอไม่ถึง 1 นาที จะได้ครบ 4 อย่าง\n"
-            "📌 ชื่อสินค้าติด SEO 3 แบบ\n"
-            "📝 แคปชันขายพร้อมโพสต์\n"
-            "🎬 สคริปต์คลิป TikTok / Reels\n"
-            "#️⃣ แฮชแท็กที่ใช่\n\n"
-            "ลองเลย เช่น พิมพ์ว่า\n"
-            "\"เสื้อยืดคอตตอน สีขาว ไซซ์ S-XL ราคา 199\"\n\n"
-            "มีโค้ดจากเพื่อน? พิมพ์ \"โค้ด\" ตามด้วยรหัส รับทดลองฟรีเพิ่ม 7 วัน\n\n"
+            f"แล้วรอไม่ถึง 1 นาที จะได้ครบ {len(n.deliverables)} อย่าง\n"
+            + "\n".join(n.deliverables) + "\n\n"
+            f"ลองเลย เช่น พิมพ์ว่า\n\"{n.example}\"\n\n"
+            f"มีโค้ดจากเพื่อน? พิมพ์ \"โค้ด\" ตามด้วยรหัส รับทดลองฟรีเพิ่ม {growth.REFERRAL_BONUS_DAYS} วัน\n\n"
             "ขอถามนิดนึง รู้จักเราจากช่องทางไหนคะ? 👇"
         )
 
@@ -128,13 +124,13 @@ class BotHandler:
                 self.db.set_source(user_id, source, self.s.trial_days)
                 extra = ("\nถ้าเพื่อนให้โค้ดมา พิมพ์ \"โค้ด\" ตามด้วยรหัสได้เลยนะคะ" if source == "friend" else "")
                 await self.line.send(user_id, reply_token,
-                                     "ขอบคุณค่ะ 🙏 ลองส่งรูปสินค้า หรือพิมพ์รายละเอียดสินค้ามาได้เลย" + extra)
+                                     "ขอบคุณค่ะ 🙏 ลองส่งรูป หรือพิมพ์รายละเอียดมาได้เลย" + extra)
                 return
             if key in INVITE_COMMANDS:
                 code = self.db.referral_code(user_id, self.s.trial_days)
                 await self.line.send_messages(user_id, reply_token, [
                     {"type": "text", "text": growth.invite_text(code, self.s.line_bot_id)},
-                    {"type": "text", "text": growth.share_text(code, self.s.line_bot_id)},
+                    {"type": "text", "text": growth.share_text(code, self.s.line_bot_id, self.s.profile)},
                 ])
                 return
             m = growth.CODE_PATTERN.search(text)
@@ -224,7 +220,7 @@ class BotHandler:
                 msg = "รูปแบบ: พาร์ทเนอร์ เพิ่ม KRUPLOY 30 ครูพลอย\n(โค้ดภาษาอังกฤษ/ตัวเลข 4-12 ตัว, %คอม 0-100)"
             elif self.db.add_partner(code, name, int(pct)):
                 msg = (f"✅ เพิ่มพาร์ทเนอร์ {code} ({name}) ค่าคอม {pct}%\n\n"
-                       f"ข้อความให้พาร์ทเนอร์ส่งต่อ:\n{growth.share_text(code, self.s.line_bot_id)}")
+                       f"ข้อความให้พาร์ทเนอร์ส่งต่อ:\n{growth.share_text(code, self.s.line_bot_id, self.s.profile)}")
             else:
                 msg = f"โค้ด {code} มีอยู่แล้ว ลองโค้ดอื่นค่ะ"
             await self.line.send(user_id, reply_token, msg)
@@ -242,11 +238,11 @@ class BotHandler:
             await self.line.send(user_id, reply_token, self.report_text())
         elif key in ADMIN_MENU:
             try:
-                img = media.rich_menu_image()
+                img = media.rich_menu_image(self.s.profile)
                 buf = io.BytesIO()
                 img.save(buf, "PNG", optimize=True)
                 await self.line.setup_rich_menu(buf.getvalue(), media.RICH_MENU_SIZE,
-                                                [b[2] for b in media.RICH_MENU_BUTTONS])
+                                                [b[2] for b in media.rich_menu_buttons(self.s.profile)])
                 msg = "✅ ติดตั้งเมนูด้านล่างแชทแล้ว (ถ้ายังไม่เห็น ให้ปิดแชทแล้วเปิดใหม่)"
             except Exception as e:  # noqa: BLE001 - report any LINE API failure to the admin
                 log.exception("Rich menu setup failed")

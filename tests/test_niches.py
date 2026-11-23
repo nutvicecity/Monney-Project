@@ -1,0 +1,68 @@
+import asyncio
+import json
+
+import httpx2
+import pytest
+
+from app import media
+from app.config import Settings, load_settings
+from app.db import Database
+from app.deepseek import DeepSeekGenerator
+from app.handlers import BotHandler
+from app.line_api import LineClient
+from app.niches import NICHES, REALESTATE, SELLER, get_niche
+from tests.test_bot import FakeGenerator, settings
+
+
+def test_every_niche_is_complete():
+    for n in NICHES.values():
+        assert "{line_id}" in n.marketing_prompt and "{trial_days}" in n.marketing_prompt
+        assert len(n.deliverables) >= 3 and n.marketing_categories and n.content_prompt
+        assert len(media.rich_menu_buttons(n)) == 4
+
+
+def test_unknown_niche_fails_loudly():
+    with pytest.raises(ValueError):
+        get_niche("bakery")
+
+
+def test_line_bot_id_default_only_for_seller(monkeypatch):
+    monkeypatch.delenv("LINE_BOT_ID", raising=False)
+    monkeypatch.setenv("NICHE", "realestate")
+    s = load_settings()
+    assert s.profile is REALESTATE and s.line_bot_id == ""
+    monkeypatch.setenv("NICHE", "seller")
+    assert load_settings().line_bot_id == "@543tmnev"
+
+
+def test_realestate_texts_and_prompt():
+    s = settings(niche="realestate", line_bot_id="@estate")
+    h = BotHandler(s, Database(":memory:"), LineClient("t"), FakeGenerator())
+    assert "ประกาศอสังหา AI" in h.welcome_text() and "BTS อ่อนนุช" in h.welcome_text()
+    assert "อังกฤษ" in h.help_text() and "แคปชันขาย" not in h.help_text()
+    from app import growth
+    assert "3 ภาษา" in growth.share_text("ABC123", "@estate", s.profile)
+
+
+def test_deepseek_uses_niche_prompt_and_token_budget():
+    captured = []
+
+    def handler(request):
+        captured.append(json.loads(request.content))
+        return httpx2.Response(200, json={"choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}]})
+
+    gen = DeepSeekGenerator("k", http=httpx2.AsyncClient(transport=httpx2.MockTransport(handler)),
+                            system=REALESTATE.content_prompt, max_tokens=REALESTATE.max_tokens)
+    asyncio.run(gen.generate(text="คอนโด"))
+    assert captured[0]["messages"][0]["content"] == REALESTATE.content_prompt
+    assert captured[0]["max_tokens"] == 7000
+
+
+def test_realestate_images_render():
+    for img in (media.scene_input("คอนโด 1 นอน ให้เช่า 12,000", "@estate", REALESTATE),
+                media.scene_output("ให้เช่าคอนโด ใกล้ BTS", ["a", "Fully furnished"], 2, "@estate", REALESTATE),
+                media.scene_cta("@estate", 7, REALESTATE), media.rich_menu_image(REALESTATE),
+                media.logo_image(400, REALESTATE)):
+        assert img.size[0] > 0
+    # Brand colour is used, not the seller's green.
+    assert media.scene_cta("@estate", 7, REALESTATE).getpixel((5, 5)) != media.scene_cta("@x", 7, SELLER).getpixel((5, 5))
