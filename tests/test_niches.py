@@ -77,3 +77,11 @@ def test_blank_or_quoted_env_values_fall_back_to_defaults(monkeypatch):
     assert s.trial_days == 7 and s.omise_secret_key == "skey_test_abc" and s.public_base_url == "https://a.b"
     monkeypatch.setenv("DEEPSEEK_VISION", "false")
     assert load_settings().deepseek_vision is False
+
+
+def test_cover_images_render_for_every_niche():
+    for n in NICHES.values():
+        img = media.cover_image(n)
+        assert img.size == media.COVER_SIZE
+        # Bottom-left stays plain for LINE's profile overlay: no illustration there.
+        assert img.getpixel((40, media.COVER_SIZE[1] - 40)) == img.getpixel((200, media.COVER_SIZE[1] - 40))

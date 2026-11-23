@@ -307,3 +307,85 @@ def logo_image(size: int = 1040, niche=None) -> Image.Image:
     d.rounded_rectangle((size * 0.36, size * 0.75, size * 0.64, size * 0.88), radius=int(60 * s), fill=WHITE)
     d.text((size / 2, size * 0.815), "AI", font=font(int(110 * s)), fill=niche.primary, anchor="mm")
     return img
+
+
+# ---- LINE OA cover (profile background) -----------------------------------------
+COVER_SIZE = (1080, 878)
+CJK_FONTS = ["/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc", "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"]
+
+
+def _chip(d: ImageDraw.ImageDraw, x: int, y: int, text: str, f, fg, bg) -> int:
+    w = int(f.getlength(text)) + 56
+    d.rounded_rectangle((x, y, x + w, y + 78), radius=39, fill=bg)
+    d.text((x + w / 2, y + 39), text, font=f, fill=fg, anchor="mm")
+    return x + w + 16
+
+
+def _skyline(d: ImageDraw.ImageDraw, x0: int, base: int, light, mid) -> None:
+    """Flat city skyline with lit windows, a small house and a location pin (about 460 px wide)."""
+    for dx, w, h in [(0, 105, 330), (115, 100, 420), (225, 110, 360), (345, 95, 270)]:
+        x, top = x0 + dx, base - h
+        d.rounded_rectangle((x, top, x + w, base), radius=12, fill=light)
+        for wy in range(top + 26, base - 36, 46):
+            for wx in range(x + 18, x + w - 26, 34):
+                d.rounded_rectangle((wx, wy, wx + 18, wy + 24), radius=4, fill=mid)
+    hx = x0 + 70  # house in front
+    d.polygon([(hx, base - 130), (hx + 105, base - 215), (hx + 210, base - 130)], fill=YELLOW)
+    d.rectangle((hx + 22, base - 130, hx + 188, base), fill=WHITE)
+    d.rounded_rectangle((hx + 82, base - 78, hx + 128, base), radius=8, fill=mid)
+    px, py = x0 + 395, base - 340  # location pin
+    d.ellipse((px - 45, py - 45, px + 45, py + 45), fill=YELLOW)
+    d.polygon([(px - 33, py + 28), (px + 33, py + 28), (px, py + 92)], fill=YELLOW)
+    d.ellipse((px - 18, py - 18, px + 18, py + 18), fill=WHITE)
+
+
+def _shop_scene(d: ImageDraw.ImageDraw, x0: int, base: int, light, mid) -> None:
+    """Phone with chat bubbles, parcels and a shopping bag (about 460 px wide)."""
+    px = x0 + 110
+    d.rounded_rectangle((px, base - 440, px + 230, base), radius=36, fill=WHITE)
+    d.rounded_rectangle((px + 16, base - 420, px + 214, base - 20), radius=24, fill=light)
+    for i, (bx, bw) in enumerate([(30, 140), (60, 130), (30, 150), (70, 110)]):
+        y = base - 390 + i * 90
+        d.rounded_rectangle((px + bx, y, px + bx + bw, y + 60), radius=20, fill=WHITE if i % 2 == 0 else YELLOW)
+    for bx, s, stack in [(0, 150, 0), (20, 115, 150), (360, 130, 0)]:  # parcels
+        x, y = x0 + bx, base - stack - s
+        d.rectangle((x, y, x + s, y + s), fill=(214, 167, 105))
+        d.rectangle((x + s // 2 - 11, y, x + s // 2 + 11, y + s), fill=(240, 214, 160))
+    bx, by = x0 + 355, base - 330  # shopping bag
+    d.arc((bx + 30, by - 55, bx + 110, by + 30), start=180, end=360, fill=WHITE, width=14)
+    d.rounded_rectangle((bx, by, bx + 140, by + 150), radius=16, fill=YELLOW)
+
+
+def cover_image(niche=None) -> Image.Image:
+    """LINE OA profile background. LINE overlays the profile picture and name at the
+    bottom-left, so text sits at the top-left and the bottom-left stays plain."""
+    niche = _niche(niche)
+    w, h = COVER_SIZE
+    img = _gradient(COVER_SIZE, niche.primary, niche.primary_dark)
+    d = ImageDraw.Draw(img)
+    light, mid = _tint(niche.primary, 0.35), niche.primary_dark
+    d.ellipse((w - 520, -180, w + 160, 460), fill=_tint(niche.primary, 0.12))  # soft glow
+    if niche.key == "realestate":
+        _skyline(d, w - 500, h - 50, light, mid)
+        title = ["ประกาศขาย/เช่า", "เสร็จใน 1 นาที"]
+        chips = ["ไทย", "English", "中文"]
+    else:
+        _shop_scene(d, w - 500, h - 50, light, mid)
+        title = ["แคปชันขายของ", "เสร็จใน 1 นาที"]
+        chips = ["ชื่อ SEO", "แคปชัน", "คลิป"]
+    y = 70
+    for i, line in enumerate(title):
+        d.text((60, y), line, font=fit_font(line, 500, 92, 1), fill=WHITE if i == 0 else YELLOW)
+        y += 112
+    d.text((62, y + 6), "ด้วย AI ผ่าน LINE", font=font(44, bold=False), fill=WHITE)
+    x, cy = 60, y + 90
+    for c in chips:
+        f = font(42)
+        if not c.isascii() and all(ord(ch) > 0x2E80 for ch in c):  # CJK text needs a CJK font
+            path = next((p for p in CJK_FONTS if Path(p).is_file()), None)
+            if path is None:
+                c = "จีน"
+            else:
+                f = ImageFont.truetype(path, 42)
+        x = _chip(d, x, cy, c, f, niche.primary_dark, WHITE)
+    return img
