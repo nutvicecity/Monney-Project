@@ -1,0 +1,37 @@
+from fastapi.testclient import TestClient
+
+from app.db import Database
+from app.handlers import BotHandler
+from app.line_api import LineClient
+from app.main import create_app
+from tests.test_bot import FakeGenerator, settings
+
+
+def client_for(**kw):
+    h = BotHandler(settings(**kw), Database(":memory:"), LineClient("t"), FakeGenerator())
+    return TestClient(create_app(h))
+
+
+def test_pages_render_with_price_policies_and_links():
+    c = client_for(line_bot_id="@543tmnev", deepseek_api_key="x")
+    home = c.get("/")
+    assert home.status_code == 200 and "text/html" in home.headers["content-type"]
+    assert "299 บาท" in home.text and "https://line.me/R/ti/p/@543tmnev" in home.text
+    for path in ("/terms", "/privacy", "/refund"):
+        assert f'href="{path}"' in home.text and c.get(path).status_code == 200
+    privacy = c.get("/privacy").text
+    assert "DeepSeek" in privacy and "Anthropic" not in privacy and "ไม่บันทึกเนื้อหาข้อความหรือรูป" in privacy
+    assert "ไม่ต่ออายุ" in c.get("/refund").text
+
+
+def test_contact_details_only_when_configured_and_escaped():
+    c = client_for(line_bot_id="@x")
+    assert "mailto:" not in c.get("/").text
+    c = client_for(line_bot_id="@x", business_name="ร้าน <ต้น>", contact_email="me@example.com", contact_phone="080")
+    page = c.get("/privacy").text
+    assert "mailto:me@example.com" in page and "ร้าน &lt;ต้น&gt;" in page and "080" in page
+
+
+def test_realestate_site_uses_its_brand():
+    page = client_for(niche="realestate", line_bot_id="@estate").get("/").text
+    assert "ประกาศอสังหา AI" in page and "rgb(29,78,216)" in page and "แคปชันขายดี" not in page

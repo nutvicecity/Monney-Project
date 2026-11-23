@@ -25,6 +25,9 @@ class Settings:
     anthropic_api_key: str = ""
     public_base_url: str = ""
     niche: str = "seller"
+    business_name: str = ""   # shown on the website as the service provider
+    contact_email: str = ""   # public on the website; optional
+    contact_phone: str = ""   # public on the website; optional
     admin_line_user_id: str = ""
     line_bot_id: str = "@543tmnev"
     marketing_daily: bool = True
@@ -61,6 +64,9 @@ def load_settings() -> Settings:
         anthropic_api_key=os.environ.get("ANTHROPIC_API_KEY", ""),
         public_base_url=os.environ.get("PUBLIC_BASE_URL", "").strip().rstrip("/"),
         niche=niche,
+        business_name=os.environ.get("BUSINESS_NAME", "").strip(),
+        contact_email=os.environ.get("CONTACT_EMAIL", "").strip(),
+        contact_phone=os.environ.get("CONTACT_PHONE", "").strip(),
         admin_line_user_id=os.environ.get("ADMIN_LINE_USER_ID", "").strip(),
         # The original bot's ID is only a safe default for that bot; other niches must set it.
         line_bot_id=os.environ.get("LINE_BOT_ID", "@543tmnev" if niche == "seller" else "").strip(),
