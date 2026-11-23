@@ -66,3 +66,14 @@ def test_realestate_images_render():
         assert img.size[0] > 0
     # Brand colour is used, not the seller's green.
     assert media.scene_cta("@estate", 7, REALESTATE).getpixel((5, 5)) != media.scene_cta("@x", 7, SELLER).getpixel((5, 5))
+
+
+def test_blank_or_quoted_env_values_fall_back_to_defaults(monkeypatch):
+    for name, value in {"NICHE": '""', "DEEPSEEK_MODEL": "", "DEEPSEEK_VISION": '""', "TRIAL_DAYS": " ",
+                        "OMISE_SECRET_KEY": '" skey_test_abc "', "PUBLIC_BASE_URL": "'https://a.b/'"}.items():
+        monkeypatch.setenv(name, value)
+    s = load_settings()
+    assert s.niche == "seller" and s.deepseek_model == "deepseek-flash" and s.deepseek_vision is True
+    assert s.trial_days == 7 and s.omise_secret_key == "skey_test_abc" and s.public_base_url == "https://a.b"
+    monkeypatch.setenv("DEEPSEEK_VISION", "false")
+    assert load_settings().deepseek_vision is False
