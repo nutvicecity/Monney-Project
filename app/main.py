@@ -27,6 +27,7 @@ from .line_api import LineClient, verify_signature
 from .marketing import BANGKOK, MarketingStudio
 from .omise import OmiseClient, OmiseError
 from .payments import PaymentService
+from . import site
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("bot")
@@ -168,6 +169,23 @@ def create_app(handler: BotHandler | None = None) -> FastAPI:
         if not path.is_file():
             raise HTTPException(status_code=404)
         return FileResponse(path, media_type="video/mp4" if name.endswith(".mp4") else "image/jpeg")
+
+    # ---- public website (service info and policies, needed for payment-provider review)
+    @app.get("/", response_class=HTMLResponse)
+    async def home(h: BotHandler = Depends(get_handler)):
+        return site.landing(h.s)
+
+    @app.get("/terms", response_class=HTMLResponse)
+    async def terms(h: BotHandler = Depends(get_handler)):
+        return site.terms(h.s)
+
+    @app.get("/privacy", response_class=HTMLResponse)
+    async def privacy(h: BotHandler = Depends(get_handler)):
+        return site.privacy(h.s)
+
+    @app.get("/refund", response_class=HTMLResponse)
+    async def refund(h: BotHandler = Depends(get_handler)):
+        return site.refund(h.s)
 
     @app.get("/health")
     async def health():
