@@ -146,8 +146,10 @@ class BotHandler:
                     return
             if key in PAY_COMMANDS:
                 self.db.get_or_create_user(user_id, self.s.trial_days)
-                text_out = await self.payments.checkout(user_id) if self.payments else self.pay_text()
-                await self.line.send(user_id, reply_token, text_out)
+                if self.payments:
+                    await self.line.send_messages(user_id, reply_token, await self.payments.checkout(user_id))
+                else:
+                    await self.line.send(user_id, reply_token, self.pay_text())
                 return
             await self._generate(user_id, reply_token, text=text)
             return

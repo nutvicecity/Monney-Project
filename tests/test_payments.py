@@ -42,7 +42,7 @@ class FakeOmise:
         if request.method == "GET" and request.url.path.startswith("/charges/") and request.url.path.count("/") == 2:
             return httpx2.Response(200, json=self.charges[request.url.path.split("/")[2]])
         if str(request.url) == QR:
-            return httpx2.Response(200, content=b"PNGDATA", headers={"content-type": "image/png"})
+            return httpx2.Response(200, content=b"\x89PNGDATA", headers={"content-type": "image/png"})
         return httpx2.Response(404, json={"object": "error", "code": "not_found", "message": "nope"})
 
     def pay(self, cid):
@@ -70,7 +70,8 @@ def checkout(client, sent):
     post_events(client, text_event("สมัคร"))
     msg = replies(sent)[-1]
     link = next(line for line in msg.splitlines() if line.startswith("https://bot.example.com/pay/"))
-    return link.removeprefix("https://bot.example.com")
+    assert link.endswith("?openExternalBrowser=1")
+    return link.removeprefix("https://bot.example.com").removesuffix("?openExternalBrowser=1")
 
 
 def webhook(client, cid):
@@ -94,7 +95,7 @@ def test_pay_page_and_qr(env):
     page = client.get(path)
     assert page.status_code == 200 and "299 บาท" in page.text
     qr = client.get(path + "/qr")
-    assert qr.content == b"PNGDATA" and qr.headers["content-type"] == "image/png"
+    assert qr.content == b"\x89PNGDATA" and qr.headers["content-type"] == "image/png"
     assert client.get("/pay/not-a-token").status_code == 404
 
 
@@ -185,3 +186,36 @@ def test_reconcile_loop_activates_without_webhook(env):
 
     asyncio.run(run_once())
     assert handler.db.access_status("U1", 7)[0] == "paid"
+
+
+
+def test_checkout_sends_qr_image_in_chat(env):
+    client, _, _, sent = env
+    path = checkout(client, sent)
+    image = sent[-1][1]["messages"][1]
+    assert image["type"] == "image"
+    assert image["originalContentUrl"] == f"https://bot.example.com{path}/qr.png" == image["previewImageUrl"]
+    r = client.get(path + "/qr.png")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png"
+
+
+def test_qr_png_converts_other_formats(env, monkeypatch):
+    import io
+    from PIL import Image
+    client, handler, fake, sent = env
+    path = checkout(client, sent)
+    buf = io.BytesIO()
+    Image.new("RGB", (40, 40), "white").save(buf, "JPEG")
+
+    async def fake_download(uri):
+        return buf.getvalue(), "image/jpeg"
+
+    monkeypatch.setattr(handler.payments.omise, "download", fake_download)
+    r = client.get(path + "/qr.png")
+    assert r.status_code == 200 and r.content[:8] == b"\x89PNG\r\n\x1a\n"
+
+    async def svg_download(uri):
+        return b"<svg/>", "image/svg+xml"
+
+    monkeypatch.setattr(handler.payments.omise, "download", svg_download)
+    assert client.get(path + "/qr.png").status_code == 415
