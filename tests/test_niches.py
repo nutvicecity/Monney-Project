@@ -92,3 +92,15 @@ def test_public_base_url_gets_https(monkeypatch):
     assert load_settings().public_base_url == "https://bot.up.railway.app"
     monkeypatch.setenv("PUBLIC_BASE_URL", "https://bot.up.railway.app")
     assert load_settings().public_base_url == "https://bot.up.railway.app"
+
+
+def test_realestate_prompt_keeps_listing_post_ready():
+    p = REALESTATE.content_prompt
+    assert "ห้ามเว้นช่อง [ระบุ...] ในตัวประกาศ" in p and "เติมข้อมูลเพิ่ม" in p
+    assert "ห้ามมีเว้นวรรคในแท็ก" in p and "ห้ามมีเว้นวรรคในแท็ก" in SELLER.content_prompt
+
+
+def test_fix_hashtags():
+    from app.handlers import fix_hashtags
+    text = "#️⃣ แฮชแท็ก\n#คอนโด # condoอ่อนนุช #  ห้องเช่า\nราคา 12,000 # 1"
+    assert fix_hashtags(text) == "#️⃣ แฮชแท็ก\n#คอนโด #condoอ่อนนุช #ห้องเช่า\nราคา 12,000 # 1"
