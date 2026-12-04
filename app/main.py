@@ -4,6 +4,7 @@ Run locally:  uvicorn app.main:app --reload --port 8000
 """
 
 import asyncio
+import io
 import json
 import logging
 import re
@@ -15,6 +16,7 @@ from pathlib import Path
 import anthropic
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse
+from PIL import Image
 from pydantic import BaseModel
 
 from .ai import ContentGenerator
@@ -265,16 +267,36 @@ def create_app(handler: BotHandler | None = None) -> FastAPI:
             charge = h.db.get_charge(token=token)
         return _pay_html(charge)
 
-    @app.get("/pay/{token}/qr")
-    async def pay_qr(token: str, h: BotHandler = Depends(get_handler)):
+    async def _qr_bytes(token: str, h: BotHandler) -> tuple[bytes, str]:
         charge = h.db.get_charge(token=token) if h.payments else None
         if charge is None or not charge["qr_uri"] or charge["status"] != "pending":
             raise HTTPException(status_code=404)
         try:
-            content, media_type = await h.payments.omise.download(charge["qr_uri"])
+            return await h.payments.omise.download(charge["qr_uri"])
         except OmiseError:
+            log.warning("QR download failed for %s", charge["charge_id"], exc_info=True)
             raise HTTPException(status_code=502, detail="QR unavailable")
+
+    @app.get("/pay/{token}/qr")
+    async def pay_qr(token: str, h: BotHandler = Depends(get_handler)):
+        content, media_type = await _qr_bytes(token, h)
         return Response(content=content, media_type=media_type, headers={"Cache-Control": "private, max-age=300"})
+
+    @app.get("/pay/{token}/qr.png")
+    async def pay_qr_png(token: str, h: BotHandler = Depends(get_handler)):
+        """The QR as a PNG for a LINE image message (LINE accepts only JPEG/PNG)."""
+        content, media_type = await _qr_bytes(token, h)
+        if media_type != "image/png":
+            try:
+                img = Image.open(io.BytesIO(content))
+                img.load()
+                out = io.BytesIO()
+                img.convert("RGB").save(out, "PNG")
+                content = out.getvalue()
+            except Exception:  # noqa: BLE001 - e.g. SVG, which Pillow can't read
+                log.warning("Omise QR is %s; can't convert it for LINE", media_type)
+                raise HTTPException(status_code=415, detail="QR format not supported")
+        return Response(content=content, media_type="image/png", headers={"Cache-Control": "private, max-age=300"})
 
     @app.get("/admin/slips", dependencies=[Depends(require_admin)])
     async def slips(h: BotHandler = Depends(get_handler)):

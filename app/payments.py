@@ -23,10 +23,16 @@ class PaymentService:
         self.omise = omise
 
     def pay_link(self, token: str) -> str:
-        return f"{self.s.public_base_url}/pay/{token}"
+        # openExternalBrowser=1 makes LINE open the page in the phone's normal browser:
+        # LINE's in-app browser didn't show the QR image.
+        return f"{self.s.public_base_url}/pay/{token}?openExternalBrowser=1"
 
-    async def checkout(self, user_id: str, months: int = 1) -> str:
-        """Create (or reuse) a PromptPay charge and return the LINE message to send."""
+    def qr_image_url(self, token: str) -> str:
+        return f"{self.s.public_base_url}/pay/{token}/qr.png"
+
+    async def checkout(self, user_id: str, months: int = 1) -> list[dict]:
+        """Create (or reuse) a PromptPay charge and return the LINE messages to send:
+        instructions with a backup link, then the QR code itself as an image."""
         amount = self.s.monthly_price_thb * months
         charge = self.db.recent_pending_charge(user_id, REUSE_PENDING_MINUTES)
         if charge is None:
@@ -37,14 +43,21 @@ class PaymentService:
                 )
             except OmiseError:
                 log.exception("Could not create Omise charge for %s", user_id)
-                return "ระบบชำระเงินขัดข้องชั่วคราว รบกวนพิมพ์ \"สมัคร\" อีกครั้งในอีกสักครู่นะคะ 🙏"
+                return [{"type": "text",
+                         "text": "ระบบชำระเงินขัดข้องชั่วคราว รบกวนพิมพ์ \"สมัคร\" อีกครั้งในอีกสักครู่นะคะ 🙏"}]
             self.db.add_charge(omise_charge["id"], token, user_id, amount, months, qr_uri(omise_charge))
             charge = self.db.get_charge(token=token)
-        return (
+        text = (
             f"💳 แพ็กเกจรายเดือน {charge['amount_thb']} บาท / {30 * charge['months']} วัน\n\n"
-            f"กดลิงก์เพื่อเปิด QR PromptPay แล้วสแกนจ่ายด้วยแอปธนาคารได้เลย:\n{self.pay_link(charge['token'])}\n\n"
-            "จ่ายเสร็จ ระบบจะเปิดสิทธิ์และแจ้งในแชทนี้อัตโนมัติภายในไม่กี่นาทีค่ะ"
+            "วิธีจ่าย: กดที่รูป QR ด้านล่าง → บันทึกรูป → เปิดแอปธนาคาร → สแกน → เลือกรูปจากเครื่อง\n\n"
+            f"ถ้ารูปไม่ขึ้น เปิดลิงก์นี้แทน:\n{self.pay_link(charge['token'])}\n\n"
+            "จ่ายเสร็จ ระบบจะเปิดสิทธิ์และแจ้งในแชทนี้อัตโนมัติภายใน 1-2 นาทีค่ะ"
         )
+        messages = [{"type": "text", "text": text}]
+        if charge["qr_uri"]:
+            url = self.qr_image_url(charge["token"])
+            messages.append({"type": "image", "originalContentUrl": url, "previewImageUrl": url})
+        return messages
 
     async def handle_webhook(self, event: dict) -> str:
         """Process an Omise webhook event. Returns a short status for logging/tests.
