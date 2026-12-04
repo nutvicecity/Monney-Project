@@ -2,6 +2,7 @@
 
 import io
 import logging
+import re
 
 from .ai import ContentGenerator
 from .config import Settings
@@ -30,6 +31,16 @@ ADMIN_REPORT = {"รายงาน", "report"}
 ADMIN_HELP = {"แอดมิน", "admin"}
 ADMIN_PARTNERS = {"พาร์ทเนอร์", "partners"}
 ADMIN_REMIND = {"เตือน", "remind"}
+
+
+_LOOSE_HASHTAG = re.compile(r"(?<![\w#])#[ \t]+(?=[^\s#\d])")
+
+
+def fix_hashtags(text: str) -> str:
+    """'# คอนโด' -> '#คอนโด': models sometimes put a space after #, which breaks the tag.
+    Leaves '#️⃣' (keycap emoji), '# 1' and Markdown-like headings at line start alone."""
+    return "\n".join(_LOOSE_HASHTAG.sub("#", line) if not line.lstrip().startswith("# ") else line
+                     for line in text.split("\n"))
 
 
 class BotHandler:
@@ -306,4 +317,4 @@ class BotHandler:
             result = await self.gen.generate(text=text)
 
         self.db.log_generation(user_id, kind, result.input_tokens, result.output_tokens, result.ok)
-        await self.line.send(user_id, reply_token, result.text)
+        await self.line.send(user_id, reply_token, fix_hashtags(result.text) if result.ok else result.text)
