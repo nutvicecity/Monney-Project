@@ -85,3 +85,10 @@ def test_cover_images_render_for_every_niche():
         assert img.size == media.COVER_SIZE
         # Bottom-left stays plain for LINE's profile overlay: no illustration there.
         assert img.getpixel((40, media.COVER_SIZE[1] - 40)) == img.getpixel((200, media.COVER_SIZE[1] - 40))
+
+
+def test_public_base_url_gets_https(monkeypatch):
+    monkeypatch.setenv("PUBLIC_BASE_URL", "bot.up.railway.app/")
+    assert load_settings().public_base_url == "https://bot.up.railway.app"
+    monkeypatch.setenv("PUBLIC_BASE_URL", "https://bot.up.railway.app")
+    assert load_settings().public_base_url == "https://bot.up.railway.app"

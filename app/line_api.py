@@ -66,14 +66,27 @@ class LineClient:
         await self.push(user_id, text, quick)
 
     async def send_messages(self, user_id: str, reply_token: str | None, messages: list[dict]) -> None:
-        """Several messages in one reply (free); push only if the reply token is gone."""
+        """Several messages in one reply (free); push only if the reply token is gone.
+        If LINE rejects the batch (e.g. an image URL it doesn't accept), the text messages
+        are sent on their own, so the customer never gets silence."""
+        messages = messages[:5]
         if reply_token:
             r = await self._http.post(f"{API}/message/reply", headers=self._headers,
-                                      json={"replyToken": reply_token, "messages": messages[:5]})
+                                      json={"replyToken": reply_token, "messages": messages})
             if r.status_code == 200:
                 return
             log.warning("LINE reply failed %s: %s", r.status_code, r.text)
-        await self.push_messages(user_id, messages)
+            texts = [m for m in messages if m.get("type") == "text"]
+            if r.status_code == 400 and texts and len(texts) < len(messages):
+                r = await self._http.post(f"{API}/message/reply", headers=self._headers,
+                                          json={"replyToken": reply_token, "messages": texts})
+                if r.status_code == 200:
+                    return
+        if await self.push_messages(user_id, messages):
+            return
+        texts = [m for m in messages if m.get("type") == "text"]
+        if texts and len(texts) < len(messages):
+            await self.push_messages(user_id, texts)
 
     async def show_loading(self, user_id: str, seconds: int = 60) -> None:
         """Show the typing animation while Claude works (best effort)."""

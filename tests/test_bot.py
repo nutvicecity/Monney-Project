@@ -169,3 +169,23 @@ def test_text_only_model_asks_for_description(env):
     out = replies(sent)
     assert "อ่านรูปไม่ได้" in out[0]
     assert "ส่งรูปสินค้า" not in out[1] and "พิมพ์คำอธิบายสินค้า" in out[1]
+
+
+def test_send_messages_falls_back_to_text_when_image_rejected():
+    import asyncio
+    calls = []
+
+    def transport(request):
+        body = json.loads(request.content)
+        calls.append((request.url.path, [m["type"] for m in body["messages"]]))
+        if any(m["type"] == "image" for m in body["messages"]):
+            return httpx2.Response(400, json={"message": "Must be a valid HTTPS URL"})
+        return httpx2.Response(200, json={})
+
+    line = LineClient("t", http=httpx2.AsyncClient(transport=httpx2.MockTransport(transport)))
+    msgs = [{"type": "text", "text": "pay"}, {"type": "image", "originalContentUrl": "x", "previewImageUrl": "x"}]
+    asyncio.run(line.send_messages("U1", "r", msgs))
+    assert calls == [("/v2/bot/message/reply", ["text", "image"]), ("/v2/bot/message/reply", ["text"])]
+    calls.clear()
+    asyncio.run(line.send_messages("U1", None, msgs))
+    assert calls == [("/v2/bot/message/push", ["text", "image"]), ("/v2/bot/message/push", ["text"])]
