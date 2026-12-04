@@ -51,6 +51,15 @@ def _env(name: str, default: str = "") -> str:
     return value or default
 
 
+def _base_url(value: str) -> str:
+    """'example.up.railway.app' -> 'https://example.up.railway.app'. LINE rejects image and
+    video URLs without https://, and silently fails the whole reply."""
+    value = value.rstrip("/")
+    if value and not value.startswith(("https://", "http://")):
+        value = "https://" + value
+    return value
+
+
 def _flag(name: str, default: bool) -> bool:
     return _env(name, "true" if default else "false").lower() in ("1", "true", "yes", "on")
 
@@ -73,7 +82,7 @@ def load_settings() -> Settings:
         deepseek_vision=_flag("DEEPSEEK_VISION", True),
         deepseek_vision_model=_env("DEEPSEEK_VISION_MODEL", ""),
         anthropic_api_key=_env("ANTHROPIC_API_KEY", ""),
-        public_base_url=_env("PUBLIC_BASE_URL").rstrip("/"),
+        public_base_url=_base_url(_env("PUBLIC_BASE_URL")),
         niche=niche,
         business_name=_env("BUSINESS_NAME", ""),
         contact_email=_env("CONTACT_EMAIL", ""),
