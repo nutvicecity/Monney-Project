@@ -214,8 +214,20 @@ def test_qr_png_converts_other_formats(env, monkeypatch):
     r = client.get(path + "/qr.png")
     assert r.status_code == 200 and r.content[:8] == b"\x89PNG\r\n\x1a\n"
 
+    svg = (b'<svg xmlns="http://www.w3.org/2000/svg" width="100" height="120">'
+           b'<rect x="10" y="30" width="30" height="30" fill="#000"/></svg>')
+
     async def svg_download(uri):
-        return b"<svg/>", "image/svg+xml"
+        return svg, "image/svg+xml"
 
     monkeypatch.setattr(handler.payments.omise, "download", svg_download)
+    r = client.get(path + "/qr.png")
+    assert r.status_code == 200 and r.content[:8] == b"\x89PNG\r\n\x1a\n"
+    img = Image.open(io.BytesIO(r.content)).convert("RGB")
+    assert img.width == 1024 and img.getpixel((5, 5)) == (255, 255, 255)  # white, not transparent
+
+    async def broken_download(uri):
+        return b"not an image", "application/octet-stream"
+
+    monkeypatch.setattr(handler.payments.omise, "download", broken_download)
     assert client.get(path + "/qr.png").status_code == 415

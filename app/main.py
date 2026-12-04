@@ -288,13 +288,9 @@ def create_app(handler: BotHandler | None = None) -> FastAPI:
         content, media_type = await _qr_bytes(token, h)
         if media_type != "image/png":
             try:
-                img = Image.open(io.BytesIO(content))
-                img.load()
-                out = io.BytesIO()
-                img.convert("RGB").save(out, "PNG")
-                content = out.getvalue()
-            except Exception:  # noqa: BLE001 - e.g. SVG, which Pillow can't read
-                log.warning("Omise QR is %s; can't convert it for LINE", media_type)
+                content = _to_png(content, media_type)
+            except Exception:  # noqa: BLE001 - any conversion failure gets the same answer
+                log.warning("Omise QR is %s; can't convert it for LINE", media_type, exc_info=True)
                 raise HTTPException(status_code=415, detail="QR format not supported")
         return Response(content=content, media_type="image/png", headers={"Cache-Control": "private, max-age=300"})
 
@@ -327,6 +323,18 @@ def _pay_html(charge: dict) -> str:
 <style>body{{font-family:sans-serif;max-width:420px;margin:40px auto;padding:0 16px;text-align:center;
 background:#fff;color:#222}}img{{width:100%;max-width:320px}}.small{{font-size:13px;color:#666}}</style>
 </head><body>{body}</body></html>"""
+
+
+def _to_png(content: bytes, media_type: str) -> bytes:
+    """Convert Omise's QR (an SVG in practice, which LINE can't show) to a PNG."""
+    if media_type == "image/svg+xml" or content.lstrip().startswith((b"<svg", b"<?xml")):
+        import cairosvg  # needs the system cairo library (libcairo2 in the Docker image)
+        return cairosvg.svg2png(bytestring=content, output_width=1024, background_color="white")
+    img = Image.open(io.BytesIO(content))
+    img.load()
+    out = io.BytesIO()
+    img.convert("RGB").save(out, "PNG")
+    return out.getvalue()
 
 
 async def _safe_handle(h: BotHandler, event: dict) -> None:
