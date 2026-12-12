@@ -260,7 +260,7 @@ class FoodService:
                 chosen.append({"id": eid, "label": extras[eid]["label"], "price": extras[eid]["price"]})
             unit = item["price"] + sum(e["price"] for e in chosen)
             lines.append({"id": item["id"], "name": item["name"], "kind": item["kind"], "img_url": item["img_url"],
-                          "qty": qty, "spice": spice, "extras": chosen, "unit": unit,
+                          "qty": qty, "spice": 0 if item["category"] == "drink" else spice, "drink": item["category"] == "drink", "extras": chosen, "unit": unit,
                           "note": str(raw.get("note") or "").strip()[:200]})
         return lines
 
@@ -505,7 +505,7 @@ def shop_ticket(order: dict, shop_name: str = "") -> str:
     for it in order["items"]:
         extra = "".join(f" +{e['label']}" for e in it["extras"])
         note = f" “{it['note']}”" if it["note"] else ""
-        lines.append(f"• {it['name']} ×{it['qty']} ({SPICE[it['spice']]}){extra}{note}")
+        lines.append(f"• {it['name']} ×{it['qty']}{'' if it.get('drink') else ' (' + SPICE[it['spice']] + ')'}{extra}{note}")
     where = {"delivery": f"จัดส่ง: {order['address']} โทร {order['phone']}", "pickup": "รับที่ร้าน",
              "dine": f"ทานที่ร้าน โต๊ะ {order['table_no']}"}[order["mode"]]
     pay = "ชำระแล้ว" if order["pay_status"] == "paid" else "เก็บเงินสด"

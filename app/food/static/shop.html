@@ -107,7 +107,7 @@ function card(o){
   return `<div class="card ${o.status==='new'?'new':''}">
     <div class="row"><b>#${esc(o.id)} · ${esc(o.customer||'')}</b><span class="badge ${o.status==='awaiting_payment'?'warn':''}">${esc(o.status_label)}</span></div>
     <div class="muted">${platform()?'🏬 '+esc(o.shop_name)+' · ':''}${MODE[o.mode]} · ${new Date(o.created_at).toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'})}</div>
-    <ul>${o.items.map(i=>`<li>${esc(i.name)} ×${i.qty} <span class="muted">(${SPICE[i.spice]}${i.extras.map(e=>' +'+esc(e.label)).join('')})</span>${i.note?` <i class="gold">“${esc(i.note)}”</i>`:''}</li>`).join('')}</ul>
+    <ul>${o.items.map(i=>`<li>${esc(i.name)} ×${i.qty} <span class="muted">(${[i.drink?'':SPICE[i.spice],...i.extras.map(e=>'+'+esc(e.label))].filter(Boolean).join(' ')})</span>${i.note?` <i class="gold">“${esc(i.note)}”</i>`:''}</li>`).join('')}</ul>
     ${where?`<div class="muted">${where}</div>`:''}${o.note?`<div class="gold" style="font-size:13px">หมายเหตุ: ${esc(o.note)}</div>`:''}
     <div class="row"><b class="gold">${fmt(o.total)}</b><span class="muted">${o.pay_status==='paid'?'✅ ชำระแล้ว':o.pay_status==='cod'?'💵 เก็บเงินสด':'⏳ รอชำระ'}</span></div>
     ${rider}

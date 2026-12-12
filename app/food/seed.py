@@ -1,7 +1,13 @@
 """Demo menu loaded when the database is empty, so a fresh shop has something to show.
 The shop replaces it from /shop (names, prices, photos)."""
 
+import hashlib
+import shutil
+from pathlib import Path
+
 from .db import FoodDB
+
+DEMO_PHOTOS = Path(__file__).parent / "demo_photos"   # illustrations, not real photos -- shops upload their own in /shop
 
 ITEMS = [
     dict(id="rice", name="ข้าวอบเครื่องเทศ ไก่ย่าง", price=159, category="main", kind="rice", tag="ขายดี", prep_min=15,
@@ -43,19 +49,39 @@ DEMO_SHOPS = [
 ]
 
 
-def seed_demo_shops(db: FoodDB) -> dict[str, str]:
-    """A few sample shops to show a prospect what the shop list looks like. Returns {shop_id: password}."""
+def add_demo_photos(db: FoodDB, photos_dir: Path, sid: str) -> int:
+    """Give a demo shop's dishes their pictures (copied into the same folder the upload feature uses).
+    Dishes that already have a picture are left alone, so a shop's own upload is never overwritten."""
+    n = 0
+    for item in db.menu(sid, include_hidden=True):
+        slug = item["id"].split(".", 1)[-1]
+        src = DEMO_PHOTOS / f"{slug}.jpg"
+        if item["img_url"] or not src.is_file():
+            continue
+        name = f"{slug}-{hashlib.md5(src.read_bytes()).hexdigest()[:8]}.jpg"
+        (photos_dir / sid).mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, photos_dir / sid / name)
+        db.upsert_item({"id": item["id"], "shop_id": sid, "img_url": f"/media/food/{sid}/{name}"})
+        n += 1
+    return n
+
+
+def seed_demo_shops(db: FoodDB, photos_dir: Path | None = None) -> dict[str, str]:
+    """A few sample shops to show a prospect what the shop list looks like. Returns {shop_id: password}.
+    With photos_dir the dishes get demo pictures too (also for demo shops created earlier without them)."""
     tokens = {}
     for n, (sid, name, tagline, items) in enumerate(DEMO_SHOPS):
-        if db.shop(sid):
-            continue
-        _, tokens[sid] = db.create_shop(sid, name, tagline=tagline, sort=n + 1)
-        for i, item in enumerate(items):
-            db.upsert_item({"category": "main", **item, "id": f"{sid}.{item['id']}", "shop_id": sid, "sort": i})
+        if not db.shop(sid):
+            _, tokens[sid] = db.create_shop(sid, name, tagline=tagline, sort=n + 1)
+            for i, item in enumerate(items):
+                db.upsert_item({"category": "main", **item, "id": f"{sid}.{item['id']}", "shop_id": sid, "sort": i})
+        if photos_dir is not None:
+            add_demo_photos(db, photos_dir, sid)
     return tokens
 
 
 if __name__ == "__main__":  # python -m app.food.seed  -> add the demo shops to the live database
     from ..config import load_settings
-    for sid, tk in seed_demo_shops(FoodDB(load_settings().db_path)).items():
+    cfg = load_settings()
+    for sid, tk in seed_demo_shops(FoodDB(cfg.db_path), Path(cfg.db_path).resolve().parent / "photos").items():
         print(f"{sid}: shop password {tk}")

@@ -480,6 +480,7 @@ function renderDish(){
   $('dishPlate').innerHTML=`<div style="border:12px solid #071510;border-radius:50%">${plate(d,236)}</div>`;
   $('dName').textContent=d.name;$('dPrice').textContent=fmt(d.price);$('dDesc').textContent=d.description||'';
   $('dTags').innerHTML=(d.tag?`<span class="badge">${esc(d.tag)}</span>`:'')+(d.prep_min?`<span class="muted" style="font-size:12px;padding:3px 10px;border-radius:999px;border:1px solid var(--line2)">ใช้เวลา ~${d.prep_min} นาที</span>`:'');
+  $('spice').parentElement.style.display=d.category==='drink'?'none':'';
   $('spice').innerHTML=S.menu.spice.map((l,i)=>`<button class="pill ${S.spice===i?'on':''}" style="height:44px;border-radius:12px;padding:0" aria-pressed="${S.spice===i}" onclick="S.spice=${i};renderDish()">${esc(l.replace('เผ็ด',''))||l}</button>`).join('');
   $('extrasBox').style.display=S.menu.extras.length?'block':'none';
   $('extras').innerHTML=S.menu.extras.map(x=>`<button onclick="S.extras['${esc(x.id)}']=!S.extras['${esc(x.id)}'];renderDish()" aria-pressed="${!!S.extras[x.id]}" style="width:100%;min-height:52px;display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--line);font-size:14px;text-align:left"><span class="chk ${S.extras[x.id]?'on':''}" style="color:var(--bg)">${S.extras[x.id]?I.check:''}</span><span style="flex:1">${esc(x.label)}</span><span class="gold">+${fmt(x.price)}</span></button>`).join('');
@@ -498,7 +499,7 @@ function renderCart(){
   const sh=S.menu.shop;
   if(!sh.promptpay&&S.pay==='pp')S.pay='cod'; if(!sh.cod&&S.pay==='cod')S.pay='pp';
   $('cartItems').innerHTML=S.cart.length?S.cart.map((c,i)=>{const d=D(c.id);if(!d)return'';
-    const opts=[S.menu.spice[c.spice],...c.extras.map(e=>X(e)?X(e).label:'')].filter(Boolean);if(c.note)opts.push('“'+c.note+'”');
+    const opts=[d.category==='drink'?'':S.menu.spice[c.spice],...c.extras.map(e=>X(e)?X(e).label:'')].filter(Boolean);if(c.note)opts.push('“'+c.note+'”');
     return `<div class="card" style="display:flex;gap:12px;align-items:center;padding:12px;border-radius:18px">${plate(d,60)}
       <div style="flex:1;min-width:0;line-height:1.4"><div style="font-size:14px;font-weight:600">${esc(d.name)}</div><div class="muted" style="font-size:12px">${esc(opts.join(' · '))}</div><div class="gold" style="font-size:14px;font-weight:600;margin-top:2px">${fmt(lineUnit(c)*c.qty)}</div></div>
       <div class="qty"><button aria-label="ลด" onclick="changeQty(${i},-1)">−</button><span>${c.qty}</span><button aria-label="เพิ่ม" onclick="changeQty(${i},1)">+</button></div></div>`}).join('')

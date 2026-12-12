@@ -911,3 +911,31 @@ def test_plan_qr_endpoint_needs_login_and_a_configured_promptpay_id(env):
     _, h = make_shop(client, "noodle", "ก๋วยเตี๋ยว")
     assert client.get("/admin/food/pay-qr.png", headers=h).status_code == 200
     assert client.get("/admin/food/me", headers=h).json()["pay"]["qr"] is True
+
+
+# ---- demo shops come with pictures ----------------------------------------------
+def test_demo_shops_get_pictures_once_and_never_overwrite_an_upload(tmp_path):
+    from app.food.db import FoodDB
+    from app.food.seed import seed_demo_shops
+    db = FoodDB(str(tmp_path / "d.db"))
+    photos = tmp_path / "photos"
+    seed_demo_shops(db, photos)
+    items = {i["id"]: i["img_url"] for sid in ("kaomankai", "noodle", "tea") for i in db.menu(sid, include_hidden=True)}
+    assert len(items) == 7 and all(u.startswith("/media/food/") for u in items.values())
+    for url in items.values():
+        sid, name = url.split("/")[3:5]
+        assert (photos / sid / name).is_file()
+    db.upsert_item({"id": "tea.milktea", "shop_id": "tea", "img_url": "/media/food/tea/milktea-00000000.jpg"})   # the shop's own upload
+    seed_demo_shops(db, photos)                                                                                 # re-running is safe
+    assert db.menu_item("tea.milktea")["img_url"] == "/media/food/tea/milktea-00000000.jpg"
+    assert len(list((photos / "tea").glob("*.jpg"))) == 2
+
+
+def test_drinks_have_no_spice_level_in_the_order(env):
+    client, svc, fake, sent = env
+    client.put("/admin/food/menu/tea?shop=main", json={"name": "ชานม", "price": 39, "category": "drink"}, headers=ADMIN)
+    body = order_body(items=[{"id": "main.tea", "qty": 1, "spice": 3}, {"id": "main.rice", "qty": 1, "spice": 2}], mode="pickup")
+    r = client.post("/api/food/orders", json=body, headers=U1)
+    assert r.status_code == 200, r.text
+    items = {i["id"]: i for i in r.json()["items"]}
+    assert items["main.tea"]["spice"] == 0 and items["main.rice"]["spice"] == 2
