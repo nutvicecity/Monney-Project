@@ -96,6 +96,20 @@ class OrderIn(BaseModel):
     use_points: bool = False
 
 
+class AgentNew(BaseModel):
+    id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{1,29}$")
+    name: str = Field(min_length=1, max_length=60)
+    rate: int = Field(default=89, ge=0, le=299)
+    line_user_id: str = Field(default="", max_length=64)
+
+
+class AgentPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=60)
+    rate: int | None = Field(default=None, ge=0, le=299)
+    line_user_id: str | None = Field(default=None, max_length=64)
+    active: int | None = Field(default=None, ge=0, le=1)
+
+
 class RiderIn(BaseModel):
     name: str = ""
     phone: str = ""
@@ -135,6 +149,7 @@ class ShopAdminPatch(ShopPatch):  # what only the platform owner may change
     active: int | None = Field(default=None, ge=0, le=1)
     sort: int | None = None
     paid_until: str | None = Field(default=None, pattern=DATE)
+    agent_id: str | None = Field(default=None, pattern=r"^([a-z0-9][a-z0-9-]{1,29})?$")   # "" = no salesperson
     plan_kind: Literal["", "trial", "paid"] | None = None
 
 
@@ -177,17 +192,33 @@ def create_app(service: FoodService | None = None) -> FastAPI:
     def get_svc(request: Request) -> FoodService:
         return request.app.state.svc
 
-    def admin_role(request: Request, authorization: str = Header(default="")) -> dict:
-        """Who is on the dashboard: the platform owner (shop=None, sees every shop) or a single shop."""
-        svc = request.app.state.svc
+    def who_is(svc: FoodService, authorization: str) -> tuple[str, str] | None:
+        """(kind, id) for a dashboard password: platform owner, one shop, or one sales agent."""
         given = authorization.removeprefix("Bearer ").strip() if authorization.startswith("Bearer ") else ""
         platform = svc.s.admin_token
         if platform and given and hmac.compare_digest(given.encode(), platform.encode()):
-            return {"shop": None}
+            return "platform", ""
         shop = svc.db.shop_by_token(given)
-        if shop is None or not shop["active"]:
+        if shop is not None and shop["active"]:
+            return "shop", shop["id"]
+        agent = svc.db.agent_by_token(given)
+        if agent is not None and agent["active"]:
+            return "agent", agent["id"]
+        return None
+
+    def admin_role(request: Request, authorization: str = Header(default="")) -> dict:
+        """Who is on the dashboard: the platform owner (shop=None, sees every shop) or a single shop.
+        A sales agent's password is deliberately NOT accepted here, so it opens nothing but /agent."""
+        found = who_is(request.app.state.svc, authorization)
+        if found is None or found[0] == "agent":
             raise HTTPException(status_code=401, detail="unauthorized")
-        return {"shop": shop["id"]}
+        return {"shop": found[1] or None}
+
+    def agent_role(request: Request, authorization: str = Header(default="")) -> str:
+        found = who_is(request.app.state.svc, authorization)
+        if found is None or found[0] != "agent":
+            raise HTTPException(status_code=401, detail="unauthorized")
+        return found[1]
 
     def require_platform(role: dict = Depends(admin_role)) -> dict:
         if role["shop"] is not None:
@@ -327,9 +358,14 @@ def create_app(service: FoodService | None = None) -> FastAPI:
 
     # ---- dashboard API (Bearer = ADMIN_TOKEN or a shop's own password) --
     @app.get("/admin/food/me")
-    async def admin_me(role: dict = Depends(admin_role), svc: FoodService = Depends(get_svc)):
-        shop = svc.db.shop(role["shop"]) if role["shop"] else None
-        return {"platform": role["shop"] is None, "shop": shop and {**shop, "plan": svc.plan_info(shop)}}
+    async def admin_me(authorization: str = Header(default=""), svc: FoodService = Depends(get_svc)):
+        found = who_is(svc, authorization)
+        if found is None:
+            raise HTTPException(status_code=401, detail="unauthorized")
+        kind, ident = found
+        shop = svc.db.shop(ident) if kind == "shop" else None
+        return {"kind": kind, "platform": kind == "platform", "shop": shop and {**shop, "plan": svc.plan_info(shop)},
+                "agent": svc.db.agent(ident) if kind == "agent" else None}
 
     @app.get("/admin/food/orders")
     async def shop_orders(view: str = "active", shop: str = "", role: dict = Depends(admin_role),
@@ -398,6 +434,8 @@ def create_app(service: FoodService | None = None) -> FastAPI:
         if svc.db.shop(body.id):
             raise FoodError(409, "รหัสร้านนี้ถูกใช้แล้ว")
         data = body.model_dump()
+        if data.get("agent_id") and svc.db.agent(data["agent_id"]) is None:
+            raise FoodError(400, "ไม่พบตัวแทนขายนี้")
         shop, token = svc.db.create_shop(data.pop("id"), data.pop("name"), **data)
         return {"shop": shop, "password": token, "link": shop_link(svc, shop["id"])}
 
@@ -406,6 +444,8 @@ def create_app(service: FoodService | None = None) -> FastAPI:
         if svc.db.shop(shop_id) is None:
             raise HTTPException(status_code=404)
         patch = body.model_dump()
+        if patch.get("agent_id") and svc.db.agent(patch["agent_id"]) is None:
+            raise FoodError(400, "ไม่พบตัวแทนขายนี้")
         if patch.get("paid_until") is not None:     # setting the date by hand also resets the reminders
             svc.db.clear_reminders(shop_id)
             if patch["paid_until"] and not patch.get("plan_kind"):
@@ -415,10 +455,64 @@ def create_app(service: FoodService | None = None) -> FastAPI:
 
     @app.post("/admin/food/shops/{shop_id}/renew", dependencies=[Depends(require_platform)])
     async def renew_shop(shop_id: str, body: RenewIn | None = None, svc: FoodService = Depends(get_svc)):
-        sh = svc.db.renew_shop(shop_id, (body or RenewIn()).days)
-        if sh is None:
+        res = await svc.renew_shop(shop_id, (body or RenewIn()).days)
+        if res is None:
             raise HTTPException(status_code=404)
-        return {**sh, "plan": svc.plan_info(sh)}
+        sh, commission = res
+        return {**sh, "plan": svc.plan_info(sh), "commission": commission}
+
+    # ---- sales agents: platform owner manages them; an agent sees only their own shops and earnings ----
+    @app.get("/admin/food/agents", dependencies=[Depends(require_platform)])
+    async def list_agents(svc: FoodService = Depends(get_svc)):
+        return svc.db.agents()
+
+    @app.post("/admin/food/agents", dependencies=[Depends(require_platform)])
+    async def create_agent(body: AgentNew, svc: FoodService = Depends(get_svc)):
+        if svc.db.agent(body.id):
+            raise FoodError(409, "รหัสตัวแทนนี้ถูกใช้แล้ว")
+        agent, token = svc.db.create_agent(body.id, body.name, body.rate, body.line_user_id)
+        return {"agent": agent, "password": token}
+
+    @app.put("/admin/food/agents/{agent_id}", dependencies=[Depends(require_platform)])
+    async def update_agent(agent_id: str, body: AgentPatch, svc: FoodService = Depends(get_svc)):
+        a = svc.db.update_agent(agent_id, body.model_dump())
+        if a is None:
+            raise HTTPException(status_code=404)
+        return {**a, **svc.db.agent_totals(agent_id)}
+
+    @app.post("/admin/food/agents/{agent_id}/password", dependencies=[Depends(require_platform)])
+    async def reset_agent_password(agent_id: str, svc: FoodService = Depends(get_svc)):
+        token = svc.db.reset_agent_token(agent_id)
+        if token is None:
+            raise HTTPException(status_code=404)
+        return {"password": token}
+
+    @app.get("/admin/food/agents/{agent_id}/commissions", dependencies=[Depends(require_platform)])
+    async def agent_commissions(agent_id: str, svc: FoodService = Depends(get_svc)):
+        return svc.db.commissions(agent_id)
+
+    @app.post("/admin/food/commissions/{commission_id}/void", dependencies=[Depends(require_platform)])
+    async def void_commission(commission_id: int, svc: FoodService = Depends(get_svc)):
+        if not svc.db.void_commission(commission_id):
+            raise FoodError(409, "ยกเลิกรายการนี้ไม่ได้ (ยกเลิกไปแล้ว หรือโอนให้ตัวแทนแล้ว)")
+        return {"ok": True}
+
+    @app.post("/admin/food/agents/{agent_id}/payout", dependencies=[Depends(require_platform)])
+    async def payout_agent(agent_id: str, svc: FoodService = Depends(get_svc)):
+        agent = svc.db.agent(agent_id)
+        if agent is None:
+            raise HTTPException(status_code=404)
+        amount = svc.db.pay_out(agent_id)
+        if amount:
+            await svc._push(agent["line_user_id"], f"✅ โอนส่วนแบ่งให้คุณแล้ว {baht(amount)} ขอบคุณที่ช่วยขายค่ะ")
+        return {"paid": amount}
+
+    @app.get("/admin/food/agent/summary")
+    async def agent_summary(agent_id: str = Depends(agent_role), svc: FoodService = Depends(get_svc)):
+        shops = [{"id": sh["id"], "name": sh["name"], "plan": svc.plan_info(sh), "active": sh["active"]}
+                 for sh in svc.db.agent_shops(agent_id)]   # no orders, customers or passwords
+        return {"agent": svc.db.agent(agent_id), "totals": svc.db.agent_totals(agent_id), "shops": shops,
+                "commissions": svc.db.commissions(agent_id, 60)}
 
     @app.get("/admin/food/riders", dependencies=[Depends(require_platform)])
     async def list_riders(svc: FoodService = Depends(get_svc)):

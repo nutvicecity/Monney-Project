@@ -676,3 +676,107 @@ def test_database_from_the_multi_shop_release_gains_plan_and_rider_columns(tmp_p
     shop = db.shop("old")
     assert shop["paid_until"] == "" and shop["delivery_by"] == "shop" and shop["address"] == ""
     assert db.start_trial("old", 30) and db.shop("old")["plan_kind"] == "trial"
+
+
+# ---- sales agents: a share of every paid month ---------------------------------
+AG = lambda token: {"Authorization": f"Bearer {token}"}
+
+
+def make_agent(client, aid="somchai", rate=89, **kw):
+    r = client.post("/admin/food/agents", json={"id": aid, "name": "เพื่อนสมชาย", "rate": rate, **kw}, headers=ADMIN)
+    assert r.status_code == 200, r.text
+    return r.json()["password"]
+
+
+def test_renewing_a_shop_records_the_agents_share_automatically(env):
+    client, svc, fake, sent = env
+    tok = make_agent(client, line_user_id="UAGENT")
+    make_shop(client, "noodle", "ก๋วยเตี๋ยว", agent_id="somchai")
+    r = client.post("/admin/food/shops/noodle/renew", headers=ADMIN).json()
+    assert r["commission"]["amount"] == 89 and r["commission"]["days"] == 30
+    assert any("ส่วนแบ่ง ฿89" in t and "ค้างรับรวม ฿89" in t for t in texts(sent, "UAGENT"))
+    client.post("/admin/food/shops/noodle/renew", headers=ADMIN)
+    s = client.get("/admin/food/agent/summary", headers=AG(tok)).json()
+    assert s["totals"] == {"owed": 178, "paid_out": 0, "payments": 2, "shops": 1}
+    assert [c["amount"] for c in s["commissions"]] == [89, 89] and s["commissions"][0]["shop_name"] == "ก๋วยเตี๋ยว"
+
+
+def test_no_share_for_the_free_month_for_shops_without_an_agent_or_for_hand_edited_dates(env):
+    client, svc, *_ = env
+    tok = make_agent(client)
+    make_shop(client, "noodle", "ก๋วยเตี๋ยว", agent_id="somchai")
+    client.post("/api/food/orders", json=order_body(shop="noodle", items=[{"id": "noodle.soup", "qty": 1}]), headers=U1)
+    client.put("/admin/food/shops/noodle", json={"paid_until": ymd(90)}, headers=ADMIN)     # a hand edit is not a payment
+    make_shop(client, "tea", "ชา")                                                          # no agent
+    assert client.post("/admin/food/shops/tea/renew", headers=ADMIN).json()["commission"] is None
+    assert client.get("/admin/food/agent/summary", headers=AG(tok)).json()["totals"]["owed"] == 0
+
+
+def test_share_is_prorated_by_days_and_uses_the_agents_own_rate(env):
+    client, *_ = env
+    tok = make_agent(client, rate=100)
+    make_shop(client, "noodle", "ก๋วยเตี๋ยว", agent_id="somchai")
+    assert client.post("/admin/food/shops/noodle/renew", json={"days": 365}, headers=ADMIN).json()["commission"]["amount"] == 1217
+    client.put("/admin/food/agents/somchai", json={"rate": 89}, headers=ADMIN)
+    assert client.post("/admin/food/shops/noodle/renew", json={"days": 15}, headers=ADMIN).json()["commission"]["amount"] == 44  # 44.5 -> 44
+
+
+def test_reassigning_a_shop_only_affects_future_payments(env):
+    client, *_ = env
+    a = make_agent(client, "a1"); b = make_agent(client, "b1")
+    make_shop(client, "noodle", "ก๋วยเตี๋ยว", agent_id="a1")
+    client.post("/admin/food/shops/noodle/renew", headers=ADMIN)
+    assert client.put("/admin/food/shops/noodle", json={"agent_id": "b1"}, headers=ADMIN).status_code == 200
+    client.post("/admin/food/shops/noodle/renew", headers=ADMIN)
+    assert client.get("/admin/food/agent/summary", headers=AG(a)).json()["totals"]["owed"] == 89
+    assert client.get("/admin/food/agent/summary", headers=AG(b)).json()["totals"]["owed"] == 89
+    assert client.get("/admin/food/agent/summary", headers=AG(a)).json()["shops"] == []      # a1 no longer sees it
+    assert client.put("/admin/food/shops/noodle", json={"agent_id": "ghost"}, headers=ADMIN).status_code == 400
+    client.put("/admin/food/agents/b1", json={"active": 0}, headers=ADMIN)                   # a stopped agent earns nothing new
+    assert client.post("/admin/food/shops/noodle/renew", headers=ADMIN).json()["commission"] is None
+
+
+def test_void_and_payout(env):
+    client, svc, fake, sent = env
+    tok = make_agent(client, line_user_id="UAGENT")
+    make_shop(client, "noodle", "ก๋วยเตี๋ยว", agent_id="somchai")
+    for _ in range(3):
+        client.post("/admin/food/shops/noodle/renew", headers=ADMIN)
+    rows = client.get("/admin/food/agents/somchai/commissions", headers=ADMIN).json()
+    assert client.post(f"/admin/food/commissions/{rows[0]['id']}/void", headers=ADMIN).status_code == 200   # renewed by mistake
+    assert client.post(f"/admin/food/commissions/{rows[0]['id']}/void", headers=ADMIN).status_code == 409
+    assert client.get("/admin/food/agents", headers=ADMIN).json()[0]["owed"] == 178
+    assert client.post("/admin/food/agents/somchai/payout", headers=ADMIN).json() == {"paid": 178}
+    assert any("โอนส่วนแบ่ง" in t and "฿178" in t for t in texts(sent, "UAGENT"))
+    assert client.post("/admin/food/agents/somchai/payout", headers=ADMIN).json() == {"paid": 0}      # nothing twice
+    assert client.post(f"/admin/food/commissions/{rows[1]['id']}/void", headers=ADMIN).status_code == 409  # already paid
+    s = client.get("/admin/food/agent/summary", headers=AG(tok)).json()["totals"]
+    assert s["owed"] == 0 and s["paid_out"] == 178
+
+
+def test_an_agent_password_opens_nothing_but_their_own_summary(env):
+    client, svc, *_ = env
+    tok = make_agent(client)
+    _, noodle = make_shop(client, "noodle", "ก๋วยเตี๋ยว", agent_id="somchai")
+    h = AG(tok)
+    for path in ("/admin/food/orders", "/admin/food/shops", "/admin/food/riders", "/admin/food/agents", "/admin/food/menu?shop=main"):
+        assert client.get(path, headers=h).status_code in (401, 403), path
+    assert client.post("/admin/food/shops/noodle/renew", headers=h).status_code in (401, 403)
+    assert client.get("/admin/food/me", headers=h).json()["kind"] == "agent"
+    s = client.get("/admin/food/agent/summary", headers=h).json()
+    assert s["shops"][0]["id"] == "noodle" and "token" not in json.dumps(s) and "password" not in json.dumps(s)
+    assert client.get("/admin/food/agent/summary", headers=noodle).status_code == 401     # a shop is not an agent
+    assert client.get("/admin/food/agent/summary", headers=ADMIN).status_code == 401
+    client.put("/admin/food/agents/somchai", json={"active": 0}, headers=ADMIN)
+    assert client.get("/admin/food/agent/summary", headers=h).status_code == 401
+
+
+def test_agent_password_shown_once_reset_and_duplicates_refused(env):
+    client, *_ = env
+    tok = make_agent(client)
+    assert client.post("/admin/food/agents", json={"id": "somchai", "name": "ซ้ำ"}, headers=ADMIN).status_code == 409
+    assert tok not in json.dumps(client.get("/admin/food/agents", headers=ADMIN).json())
+    new = client.post("/admin/food/agents/somchai/password", headers=ADMIN).json()["password"]
+    assert client.get("/admin/food/agent/summary", headers=AG(tok)).status_code == 401
+    assert client.get("/admin/food/agent/summary", headers=AG(new)).status_code == 200
+    assert client.post("/admin/food/agents", json={"id": "x", "name": "x", "rate": 999}, headers=ADMIN).status_code == 422

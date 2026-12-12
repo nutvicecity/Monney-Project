@@ -74,6 +74,28 @@ CREATE TABLE IF NOT EXISTS riders (
     created_at   TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS agents (                -- salespeople who bring shops and earn a share of each paid month
+    id           TEXT PRIMARY KEY,
+    name         TEXT NOT NULL,
+    token_hash   TEXT NOT NULL UNIQUE,
+    line_user_id TEXT NOT NULL DEFAULT '',
+    rate         INTEGER NOT NULL DEFAULT 89,      -- baht per 30 paid days
+    active       INTEGER NOT NULL DEFAULT 1,
+    created_at   TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS commissions (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    agent_id   TEXT NOT NULL,
+    shop_id    TEXT NOT NULL,
+    amount     INTEGER NOT NULL,
+    days       INTEGER NOT NULL,
+    until      TEXT NOT NULL,                      -- the shop's paid-until date after this payment
+    created_at TEXT NOT NULL,
+    voided     INTEGER NOT NULL DEFAULT 0,         -- the owner cancelled it (e.g. renewed by mistake)
+    paid_out   INTEGER NOT NULL DEFAULT 0,         -- the owner has transferred it to the agent
+    paid_at    TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS commissions_agent ON commissions(agent_id, paid_out);
 CREATE TABLE IF NOT EXISTS shops (
     id            TEXT PRIMARY KEY,               -- url-safe slug, e.g. "kaomankai"
     name          TEXT NOT NULL,
@@ -93,7 +115,7 @@ CREATE TABLE IF NOT EXISTS shops (
 
 SHOP_ID = r"[a-z0-9][a-z0-9-]{1,29}"
 SHOP_FIELDS = ("name", "tagline", "line_user_id", "delivery_fee", "allow_cod", "online_pay", "listed", "open", "active",
-               "sort", "paid_until", "plan_kind", "delivery_by", "address", "phone")
+               "sort", "paid_until", "plan_kind", "delivery_by", "address", "phone", "agent_id")
 # columns added after the first release: (table, column, DDL) -- applied to existing databases on start
 MIGRATIONS = [
     ("menu_items", "shop_id", "TEXT NOT NULL DEFAULT ''"), ("extras", "shop_id", "TEXT NOT NULL DEFAULT ''"),
@@ -102,7 +124,7 @@ MIGRATIONS = [
     ("shops", "listed", "INTEGER NOT NULL DEFAULT 1"), ("shops", "paid_until", "TEXT NOT NULL DEFAULT ''"),
     ("shops", "plan_kind", "TEXT NOT NULL DEFAULT ''"), ("shops", "remind_sent", "TEXT NOT NULL DEFAULT ''"),
     ("shops", "delivery_by", "TEXT NOT NULL DEFAULT 'shop'"), ("shops", "address", "TEXT NOT NULL DEFAULT ''"),
-    ("shops", "phone", "TEXT NOT NULL DEFAULT ''"),
+    ("shops", "phone", "TEXT NOT NULL DEFAULT ''"), ("shops", "agent_id", "TEXT NOT NULL DEFAULT ''"),
 ]
 
 
@@ -160,16 +182,16 @@ class FoodDB:
         token = secrets.token_urlsafe(12)
         vals = {"tagline": "", "line_user_id": "", "delivery_fee": 30, "allow_cod": 1, "online_pay": 0, "listed": 1,
                 "open": 1, "active": 1, "sort": 0, "paid_until": "", "plan_kind": "", "delivery_by": "shop",
-                "address": "", "phone": "", **{k: v for k, v in fields.items() if k in SHOP_FIELDS and v is not None}}
+                "address": "", "phone": "", "agent_id": "", **{k: v for k, v in fields.items() if k in SHOP_FIELDS and v is not None}}
         with self._lock:
             self._conn.execute(
                 "INSERT INTO shops (id,name,tagline,token_hash,line_user_id,delivery_fee,allow_cod,online_pay,listed,"
-                "open,active,sort,paid_until,plan_kind,delivery_by,address,phone,created_at) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "open,active,sort,paid_until,plan_kind,delivery_by,address,phone,agent_id,created_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (shop_id, name, vals["tagline"], hash_token(token), vals["line_user_id"], vals["delivery_fee"],
                  vals["allow_cod"], vals["online_pay"], vals["listed"], vals["open"], vals["active"], vals["sort"],
                  vals["paid_until"], vals["plan_kind"], vals["delivery_by"], vals["address"], vals["phone"],
-                 now().isoformat()))
+                 vals["agent_id"], now().isoformat()))
             self._conn.commit()
         return self.shop(shop_id), token
 
@@ -208,17 +230,110 @@ class FoodDB:
             self._conn.commit()
             return cur.rowcount == 1
 
-    def renew_shop(self, shop_id: str, days: int) -> dict | None:
-        """Add `days` after the current end date (or from today if it already ran out)."""
+    def renew_shop(self, shop_id: str, days: int) -> tuple[dict, dict | None] | None:
+        """Add `days` after the current end date (or from today if it already ran out).
+        Returns (shop, commission) -- the commission row is made in the same transaction when the shop has
+        an active agent, so a renewal and the salesperson's share can never get out of step."""
         with self._lock:
-            r = self._conn.execute("SELECT paid_until FROM shops WHERE id = ?", (shop_id,)).fetchone()
+            r = self._conn.execute("SELECT paid_until, agent_id FROM shops WHERE id = ?", (shop_id,)).fetchone()
             if r is None:
                 return None
             base = max(today_th(), date.fromisoformat(r["paid_until"]) if r["paid_until"] else today_th())
+            until = (base + timedelta(days=days)).isoformat()
             self._conn.execute("UPDATE shops SET paid_until = ?, plan_kind = 'paid', remind_sent = '' WHERE id = ?",
-                               ((base + timedelta(days=days)).isoformat(), shop_id))
+                               (until, shop_id))
+            commission = None
+            agent = self._conn.execute("SELECT * FROM agents WHERE id = ? AND active = 1",
+                                       (r["agent_id"],)).fetchone() if r["agent_id"] else None
+            if agent:
+                amount = round(agent["rate"] * days / 30)
+                cur = self._conn.execute(
+                    "INSERT INTO commissions (agent_id,shop_id,amount,days,until,created_at) VALUES (?,?,?,?,?,?)",
+                    (agent["id"], shop_id, amount, days, until, now().isoformat()))
+                commission = {"id": cur.lastrowid, "agent_id": agent["id"], "amount": amount, "days": days}
             self._conn.commit()
-        return self.shop(shop_id)
+        return self.shop(shop_id), commission
+
+    # ---- sales agents ----------------------------------------------------
+    def agents(self) -> list[dict]:
+        with self._lock:
+            rows = [_agent(r) for r in self._conn.execute("SELECT * FROM agents ORDER BY created_at")]
+        for a in rows:
+            a.update(self.agent_totals(a["id"]))
+        return rows
+
+    def agent(self, agent_id: str) -> dict | None:
+        with self._lock:
+            return _agent(self._conn.execute("SELECT * FROM agents WHERE id = ?", (agent_id,)).fetchone())
+
+    def agent_by_token(self, token: str) -> dict | None:
+        if not token:
+            return None
+        with self._lock:
+            return _agent(self._conn.execute("SELECT * FROM agents WHERE token_hash = ?", (hash_token(token),)).fetchone())
+
+    def create_agent(self, agent_id: str, name: str, rate: int = 89, line_user_id: str = "") -> tuple[dict, str]:
+        token = secrets.token_urlsafe(12)
+        with self._lock:
+            self._conn.execute("INSERT INTO agents (id,name,token_hash,line_user_id,rate,created_at) VALUES (?,?,?,?,?,?)",
+                               (agent_id, name, hash_token(token), line_user_id, rate, now().isoformat()))
+            self._conn.commit()
+        return self.agent(agent_id), token
+
+    def update_agent(self, agent_id: str, patch: dict) -> dict | None:
+        patch = {k: v for k, v in patch.items() if k in ("name", "line_user_id", "rate", "active") and v is not None}
+        if patch:
+            with self._lock:
+                self._conn.execute(f"UPDATE agents SET {','.join(f'{k} = ?' for k in patch)} WHERE id = ?",
+                                   (*patch.values(), agent_id))
+                self._conn.commit()
+        return self.agent(agent_id)
+
+    def reset_agent_token(self, agent_id: str) -> str | None:
+        token = secrets.token_urlsafe(12)
+        with self._lock:
+            cur = self._conn.execute("UPDATE agents SET token_hash = ? WHERE id = ?", (hash_token(token), agent_id))
+            self._conn.commit()
+        return token if cur.rowcount == 1 else None
+
+    def agent_totals(self, agent_id: str) -> dict:
+        with self._lock:
+            owed, paid, n = self._conn.execute(
+                "SELECT COALESCE(SUM(CASE WHEN paid_out = 0 THEN amount END),0), "
+                "COALESCE(SUM(CASE WHEN paid_out = 1 THEN amount END),0), COUNT(*) "
+                "FROM commissions WHERE agent_id = ? AND voided = 0", (agent_id,)).fetchone()
+            shops = self._conn.execute("SELECT COUNT(*) FROM shops WHERE agent_id = ?", (agent_id,)).fetchone()[0]
+        return {"owed": owed, "paid_out": paid, "payments": n, "shops": shops}
+
+    def commissions(self, agent_id: str, limit: int = 100) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute("SELECT c.*, COALESCE(s.name, c.shop_id) AS shop_name FROM commissions c "
+                                      "LEFT JOIN shops s ON s.id = c.shop_id WHERE c.agent_id = ? "
+                                      "ORDER BY c.id DESC LIMIT ?", (agent_id, limit)).fetchall()
+        return [dict(r) for r in rows]
+
+    def agent_shops(self, agent_id: str) -> list[dict]:
+        with self._lock:
+            return [_shop(r) for r in self._conn.execute("SELECT * FROM shops WHERE agent_id = ? ORDER BY created_at",
+                                                        (agent_id,))]
+
+    def void_commission(self, commission_id: int) -> bool:
+        """Cancel a share that was recorded by mistake. Not possible once it has been paid out."""
+        with self._lock:
+            cur = self._conn.execute("UPDATE commissions SET voided = 1 WHERE id = ? AND voided = 0 AND paid_out = 0",
+                                     (commission_id,))
+            self._conn.commit()
+            return cur.rowcount == 1
+
+    def pay_out(self, agent_id: str) -> int:
+        """Mark everything owed as transferred. Returns the amount."""
+        with self._lock:
+            amount = self._conn.execute("SELECT COALESCE(SUM(amount),0) FROM commissions WHERE agent_id = ? "
+                                        "AND paid_out = 0 AND voided = 0", (agent_id,)).fetchone()[0]
+            self._conn.execute("UPDATE commissions SET paid_out = 1, paid_at = ? WHERE agent_id = ? "
+                               "AND paid_out = 0 AND voided = 0", (now().isoformat(), agent_id))
+            self._conn.commit()
+        return amount
 
     def reminded(self, shop_id: str) -> str:
         with self._lock:
@@ -521,6 +636,14 @@ class FoodDB:
             active = self._conn.execute(
                 f"SELECT COUNT(*) FROM orders WHERE status IN ('new','cooking','delivering'){sf}", args).fetchone()[0]
         return {"orders_today": row["n"], "sales_today": row["s"], "active_orders": active}
+
+
+def _agent(r) -> dict | None:
+    if r is None:
+        return None
+    d = dict(r)
+    d.pop("token_hash", None)
+    return d
 
 
 def _shop(r) -> dict | None:

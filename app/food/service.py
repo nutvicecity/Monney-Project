@@ -130,6 +130,19 @@ class FoodService:
             status = "trial" if shop.get("plan_kind") == "trial" else "paid"
         return {"status": status, "until": until, "days_left": left, "price": PLAN_PRICE}
 
+    async def renew_shop(self, shop_id: str, days: int) -> tuple[dict, dict | None] | None:
+        """The shop paid: extend its plan and, in the same step, record the salesperson's share and tell them."""
+        res = self.db.renew_shop(shop_id, days)
+        if res is None:
+            return None
+        shop, commission = res
+        if commission:
+            agent = self.db.agent(commission["agent_id"])
+            totals = self.db.agent_totals(agent["id"])
+            await self._push(agent["line_user_id"], f"💰 ร้าน {shop['name']} ต่ออายุแล้ว ได้ส่วนแบ่ง {baht(commission['amount'])}\n"
+                                                    f"ยอดค้างรับรวม {baht(totals['owed'])}")
+        return shop, commission
+
     def shop_orderable(self, shop: dict) -> bool:
         return bool(shop["open"]) and self.plan_info(shop)["status"] != "expired"
 
