@@ -25,7 +25,7 @@ from ..omise import OmiseClient, OmiseError
 from .db import ACTIVE, SHOP_ID, FoodDB
 from .qr import to_png
 from .seed import seed_demo_menu
-from .service import FoodError, FoodService, RENEW_DAYS, STEP_TEXT, baht, status_label
+from .service import FoodError, FoodService, PLAN_PRICE, RENEW_DAYS, STEP_TEXT, baht, status_label
 
 log = logging.getLogger("food")
 STATIC = Path(__file__).parent / "static"
@@ -364,7 +364,9 @@ def create_app(service: FoodService | None = None) -> FastAPI:
             raise HTTPException(status_code=401, detail="unauthorized")
         kind, ident = found
         shop = svc.db.shop(ident) if kind == "shop" else None
+        pending = svc.db.payments("pending", shop["id"]) if shop else []
         return {"kind": kind, "platform": kind == "platform", "shop": shop and {**shop, "plan": svc.plan_info(shop)},
+                "pay": {"promptpay_id": svc.s.promptpay_id, "price": PLAN_PRICE, "pending": bool(pending)} if shop else None,
                 "agent": svc.db.agent(ident) if kind == "agent" else None}
 
     @app.get("/admin/food/orders")
@@ -460,6 +462,30 @@ def create_app(service: FoodService | None = None) -> FastAPI:
             raise HTTPException(status_code=404)
         sh, commission = res
         return {**sh, "plan": svc.plan_info(sh), "commission": commission}
+
+    # ---- subscription payments: the shop transfers by PromptPay, tells us, the owner confirms ----
+    class PayNoticeIn(BaseModel):
+        note: str = Field(default="", max_length=200)
+
+    @app.post("/admin/food/payment")
+    async def payment_notice(body: PayNoticeIn, role: dict = Depends(admin_role), svc: FoodService = Depends(get_svc)):
+        if role["shop"] is None:
+            raise FoodError(400, "ใช้ได้เฉพาะบัญชีร้าน")
+        return await svc.notice_payment(role["shop"], body.note)
+
+    @app.get("/admin/food/payments", dependencies=[Depends(require_platform)])
+    async def pending_payments(svc: FoodService = Depends(get_svc)):
+        return svc.db.payments("pending")
+
+    @app.post("/admin/food/payments/{payment_id}/confirm", dependencies=[Depends(require_platform)])
+    async def confirm_payment(payment_id: int, svc: FoodService = Depends(get_svc)):
+        sh, commission = await svc.confirm_plan_payment(payment_id)
+        return {**sh, "plan": svc.plan_info(sh), "commission": commission}
+
+    @app.post("/admin/food/payments/{payment_id}/reject", dependencies=[Depends(require_platform)])
+    async def reject_payment(payment_id: int, svc: FoodService = Depends(get_svc)):
+        await svc.reject_plan_payment(payment_id)
+        return {"ok": True}
 
     # ---- sales agents: platform owner manages them; an agent sees only their own shops and earnings ----
     @app.get("/admin/food/agents", dependencies=[Depends(require_platform)])

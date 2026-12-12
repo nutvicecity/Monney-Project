@@ -143,6 +143,36 @@ class FoodService:
                                                     f"ยอดค้างรับรวม {baht(totals['owed'])}")
         return shop, commission
 
+    async def notice_payment(self, shop_id: str, note: str) -> dict:
+        shop = self.db.shop(shop_id)
+        if shop is None:
+            raise FoodError(404, "ไม่พบร้าน")
+        pay, created = self.db.add_payment(shop_id, PLAN_PRICE, note.strip())
+        if created:
+            await self._push(self.s.admin_line_user_id, f"💸 ร้าน {shop['name']} แจ้งโอน {baht(PLAN_PRICE)} แล้ว"
+                                                        f"{(chr(10) + 'หมายเหตุ: ' + pay['note']) if pay['note'] else ''}\n"
+                                                        "ตรวจยอดเข้าบัญชี แล้วกดยืนยันที่หน้าผู้ดูแล > ร้านทั้งหมด")
+        return pay
+
+    async def confirm_plan_payment(self, payment_id: int) -> tuple[dict, dict | None]:
+        pay = self.db.payment(payment_id)
+        if pay is None:
+            raise FoodError(404, "ไม่พบรายการ")
+        if not self.db.decide_payment(payment_id, "confirmed"):
+            raise FoodError(409, "รายการนี้ถูกจัดการไปแล้ว")
+        shop, commission = await self.renew_shop(pay["shop_id"], RENEW_DAYS)
+        await self._push(shop.get("line_user_id", ""), f"✅ รับยอดแล้ว ต่ออายุร้าน {shop['name']} ถึง {shop['paid_until']} ขอบคุณครับ")
+        return shop, commission
+
+    async def reject_plan_payment(self, payment_id: int) -> None:
+        pay = self.db.payment(payment_id)
+        if pay is None:
+            raise FoodError(404, "ไม่พบรายการ")
+        if not self.db.decide_payment(payment_id, "rejected"):
+            raise FoodError(409, "รายการนี้ถูกจัดการไปแล้ว")
+        shop = self.db.shop(pay["shop_id"])
+        await self._push(shop.get("line_user_id", ""), "❌ ยังไม่พบยอดโอนของร้านคุณ ตรวจสอบแล้วแจ้งใหม่ หรือติดต่อผู้ดูแล")
+
     def shop_orderable(self, shop: dict) -> bool:
         return bool(shop["open"]) and self.plan_info(shop)["status"] != "expired"
 

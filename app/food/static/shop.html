@@ -143,6 +143,7 @@ async function loadSettings(){
     $('list').innerHTML=`<div class="card" style="grid-column:1/-1;max-width:520px">
       <div class="row"><b>${sh.open?'🟢 เปิดรับออเดอร์':'🔴 ปิดรับออเดอร์'}</b><button class="btn ${sh.open?'danger':''}" onclick="putShop({open:${sh.open?0:1}})">${sh.open?'ปิดร้านชั่วคราว':'เปิดร้าน'}</button></div>
       <div style="border:1px solid var(--line2);border-radius:12px;padding:10px 12px">${planText(sh.plan)}</div>
+      ${payBox()}
       ${f('sName','ชื่อร้าน',sh.name)}${f('sTag','คำโปรย',sh.tagline)}${f('sAddr','ที่อยู่ร้าน (ให้ไรเดอร์มารับของ)',sh.address)}${f('sPhone','เบอร์โทรร้าน',sh.phone,'tel')}${f('sFee','ค่าส่ง (บาท)',sh.delivery_fee,'number')}
       <div><label class="muted" for="sBy">ใครเป็นคนส่ง</label><select id="sBy" class="field"><option value="shop" ${sh.delivery_by==='shop'?'selected':''}>ร้านส่งเอง</option><option value="rider" ${sh.delivery_by==='rider'?'selected':''}>ใช้ไรเดอร์ในระบบ (กดเรียกจากออเดอร์ได้)</option></select></div>
       ${f('sLine','LINE userId ที่รับแจ้งออเดอร์ใหม่ (พิมพ์ “ไอดีฉัน” ในแชทร้านเพื่อดู)',sh.line_user_id)}
@@ -165,6 +166,17 @@ function planText(p){
   const [t,c]=planBadge(p);
   return `<div class="row"><b>แพ็กเกจ ${p.price} บาท/เดือน</b><span class="badge ${c==='warn'?'warn':''}">${t}</span></div>`+(p.status==='expired'?'<div class="muted" style="margin-top:6px">ตอนนี้ลูกค้าสั่งไม่ได้ ติดต่อผู้ดูแลเพื่อต่ออายุ</div>':p.days_left!=null&&p.days_left<=7?'<div class="muted" style="margin-top:6px">ใกล้หมดอายุ ติดต่อผู้ดูแลเพื่อต่ออายุ</div>':'');
 }
+function payBox(){
+  const p=who.pay;if(!p)return '';
+  return `<div class="card" style="margin-bottom:12px"><b>ต่ออายุ ${p.price} บาท/เดือน</b>
+    <div class="muted">โอนผ่าน PromptPay: <b style="color:var(--text,#fff)">${esc(p.promptpay_id||'(ผู้ดูแลยังไม่ได้ตั้งเลข)')}</b><br>โอนแล้วกดปุ่มด้านล่างเพื่อแจ้งผู้ดูแล ระบบจะต่ออายุให้เมื่อตรวจยอดเข้าแล้ว</div>
+    ${p.pending?'<div class="badge warn" style="align-self:flex-start">แจ้งโอนแล้ว รอผู้ดูแลตรวจยอด</div>':`<input id="payNote" class="field" placeholder="หมายเหตุ (เช่น เวลาที่โอน ชื่อบัญชีผู้โอน)"><button class="btn" onclick="notifyPaid()">✅ แจ้งโอนแล้ว</button>`}</div>`;
+}
+async function notifyPaid(){try{await api('/admin/food/payment',{method:'POST',body:JSON.stringify({note:$('payNote').value})});who=await api('/admin/food/me');render()}catch(e){alert(e.message)}}
+async function confirmPay(id){if(!confirm('ตรวจยอดเข้าบัญชีแล้วใช่ไหม? ระบบจะต่ออายุ 30 วัน'+'\nและบันทึกส่วนแบ่งตัวแทน (ถ้ามี)'))return;
+  try{const r=await api('/admin/food/payments/'+id+'/confirm',{method:'POST'});if(r.commission)alert('บันทึกส่วนแบ่งตัวแทน ฿'+r.commission.amount+' แล้ว');loadShops()}catch(e){alert(e.message);loadShops()}}
+async function rejectPay(id){if(!confirm('ยังไม่พบยอดโอน ปฏิเสธการแจ้งนี้?'))return;
+  try{await api('/admin/food/payments/'+id+'/reject',{method:'POST'});loadShops()}catch(e){alert(e.message);loadShops()}}
 async function renew(id){const d=prompt('ต่ออายุกี่วัน? (นับต่อจากวันหมดอายุเดิม หรือวันนี้ถ้าหมดแล้ว)\nถ้าร้านมีตัวแทนขาย ระบบจะบันทึกส่วนแบ่งให้ตัวแทนทันที','30');if(!d)return;
   try{const r=await api('/admin/food/shops/'+id+'/renew',{method:'POST',body:JSON.stringify({days:+d})});if(r.commission)alert('บันทึกส่วนแบ่งตัวแทน ฿'+r.commission.amount+' แล้ว (ถ้ากดผิด ยกเลิกได้ที่แท็บ ตัวแทนขาย)');loadShops()}catch(e){alert(e.message)}}
 async function loadAgents(){
@@ -226,12 +238,13 @@ async function patchRider(uid,patch){try{await api('/admin/food/riders/'+encodeU
 /* ---- ร้านทั้งหมด (เจ้าของแพลตฟอร์มเท่านั้น) ---- */
 async function loadShops(){
   try{
-    shopsCache=await api('/admin/food/shops');agentsCache=await api('/admin/food/agents');$('stats').innerHTML='';
+    shopsCache=await api('/admin/food/shops');agentsCache=await api('/admin/food/agents');const pays=await api('/admin/food/payments');$('stats').innerHTML='';
     const f=(id,ph,extra='')=>`<input id="${id}" class="field" placeholder="${ph}" ${extra}>`;
     $('list').innerHTML=`<div style="grid-column:1/-1;display:flex;flex-direction:column;gap:12px">
       <div class="card"><b>เพิ่มร้านใหม่</b>
         ${f('nsId','รหัสร้าน (a-z 0-9 -) เช่น kaomankai — ใช้ในลิงก์','maxlength="30"')}${f('nsName','ชื่อร้าน','maxlength="60"')}${f('nsTag','คำโปรย (ไม่บังคับ)','maxlength="100"')}
         <button class="btn" onclick="addShop()">สร้างร้านและรหัสผ่าน</button><div id="newShop"></div></div>
+      ${pays.length?`<div class="card" style="border-color:#8A6A2E"><b>💸 แจ้งโอนรอตรวจ (${pays.length})</b>${pays.map(p=>`<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line);flex-wrap:wrap"><span>${esc(p.shop_name||p.shop_id)} · ${fmt(p.amount)}${p.note?' · <span class="muted">'+esc(p.note)+'</span>':''}<br><span class="muted">${new Date(p.created_at).toLocaleString('th-TH')}</span></span><span><button class="btn" onclick="confirmPay(${p.id})">ยืนยัน + ต่ออายุ</button> <button class="btn ghost" onclick="rejectPay(${p.id})">ไม่พบยอด</button></span></div>`).join('')}</div>`:''}
       ${shopsCache.map(s=>`<div class="card"><div class="row"><b>${esc(s.name)} <span class="muted">(${esc(s.id)})</span></b><span class="badge ${s.active&&s.open?'':'warn'}">${!s.active?'ซ่อนอยู่':s.open?'เปิด':'ปิดชั่วคราว'}</span></div>
         <div class="muted">วันนี้ ${s.stats.orders_today} ออเดอร์ · ${fmt(s.stats.sales_today)} · ทำอยู่ ${s.stats.active_orders}</div>
         <div style="border:1px solid var(--line2);border-radius:12px;padding:10px 12px">${planText(s.plan)}
@@ -266,7 +279,7 @@ async function render(){
   const title=platform()?'ผู้ดูแลระบบ · '+esc((window.APP_CONFIG||{}).shop||''):'หลังร้าน · '+esc(who.shop.name);
   const tabs=[['active','ออเดอร์ที่กำลังทำ'],['all','ประวัติ'],['menu','เมนู'],...(platform()?[['shops','ร้านทั้งหมด'],['agents','ตัวแทนขาย'],['riders','ไรเดอร์']]:[['settings','ตั้งค่าร้าน']])];
   document.body.innerHTML=`<div class="wrap"><header><h1>${title}</h1><button class="btn ghost" onclick="logout()">ออก</button></header>
-    ${!platform()&&who.shop.plan&&(who.shop.plan.status==='expired'||(who.shop.plan.days_left!=null&&who.shop.plan.days_left<=7))?`<div class="card" style="margin-bottom:12px;border-color:#8A6A2E">${planText(who.shop.plan)}</div>`:''}
+    ${!platform()&&who.shop.plan&&(who.shop.plan.status==='expired'||(who.shop.plan.days_left!=null&&who.shop.plan.days_left<=7))?`<div class="card" style="margin-bottom:12px;border-color:#8A6A2E">${planText(who.shop.plan)}</div>${payBox()}`:''}
     <div class="stats" id="stats"></div>
     <div class="tabs" style="flex-wrap:wrap">${tabs.map(([k,l])=>`<button class="tab ${tab===k?'on':''}" onclick="setTab('${k}')">${l}</button>`).join('')}</div>
     <div class="err" id="err"></div><div class="grid" id="list"></div></div>`;

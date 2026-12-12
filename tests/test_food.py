@@ -780,3 +780,44 @@ def test_agent_password_shown_once_reset_and_duplicates_refused(env):
     assert client.get("/admin/food/agent/summary", headers=AG(tok)).status_code == 401
     assert client.get("/admin/food/agent/summary", headers=AG(new)).status_code == 200
     assert client.post("/admin/food/agents", json={"id": "x", "name": "x", "rate": 999}, headers=ADMIN).status_code == 422
+
+
+# ---- shop says "I transferred", owner confirms ----------------------------------
+def test_payment_notice_then_confirm_renews_once_and_pays_the_agent(env):
+    client, svc, fake, sent = env
+    tok = make_agent(client)
+    r = client.post("/admin/food/shops", json={"id": "noodle", "name": "ก๋วยเตี๋ยว", "agent_id": "somchai",
+                                                "line_user_id": "USHOP"}, headers=ADMIN)
+    SH = {"Authorization": "Bearer " + r.json()["password"]}
+    assert client.get("/admin/food/me", headers=SH).json()["pay"]["pending"] is False
+    n = client.post("/admin/food/payment", json={"note": "โอน 10:30"}, headers=SH)
+    assert n.status_code == 200 and n.json()["amount"] == 299
+    client.post("/admin/food/payment", json={}, headers=SH)                 # second tap = same notice
+    pend = client.get("/admin/food/payments", headers=ADMIN).json()
+    assert len(pend) == 1 and pend[0]["shop_name"] == "ก๋วยเตี๋ยว"
+    assert client.get("/admin/food/me", headers=SH).json()["pay"]["pending"] is True
+    assert client.get("/admin/food/payments", headers=SH).status_code == 403   # shops cannot list or confirm
+    assert client.post(f"/admin/food/payments/{pend[0]['id']}/confirm", headers=SH).status_code == 403
+    ok = client.post(f"/admin/food/payments/{pend[0]['id']}/confirm", headers=ADMIN)
+    assert ok.status_code == 200 and ok.json()["plan"]["status"] == "paid" and ok.json()["commission"]["amount"] == 89
+    assert client.post(f"/admin/food/payments/{pend[0]['id']}/confirm", headers=ADMIN).status_code == 409  # no double renewal
+    assert client.get("/admin/food/payments", headers=ADMIN).json() == []
+    assert client.get("/admin/food/agent/summary", headers=AG(tok)).json()["totals"]["owed"] == 89
+    assert any("ต่ออายุ" in t for t in texts(sent, "USHOP"))
+
+
+def test_rejected_notice_does_not_renew_and_the_shop_can_notify_again(env):
+    client, *_ = env
+    r = client.post("/admin/food/shops", json={"id": "tea", "name": "ชา"}, headers=ADMIN)
+    SH = {"Authorization": "Bearer " + r.json()["password"]}
+    client.post("/admin/food/payment", json={}, headers=SH)
+    pid = client.get("/admin/food/payments", headers=ADMIN).json()[0]["id"]
+    assert client.post(f"/admin/food/payments/{pid}/reject", headers=ADMIN).status_code == 200
+    assert client.get("/admin/food/shops", headers=ADMIN).json()[0]["plan"]["status"] == "pending"
+    assert client.post("/admin/food/payment", json={}, headers=SH).status_code == 200
+    assert len(client.get("/admin/food/payments", headers=ADMIN).json()) == 1
+
+
+def test_platform_account_cannot_send_a_payment_notice(env):
+    client, *_ = env
+    assert client.post("/admin/food/payment", json={}, headers=ADMIN).status_code == 400

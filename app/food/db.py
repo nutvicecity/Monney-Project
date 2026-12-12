@@ -96,6 +96,15 @@ CREATE TABLE IF NOT EXISTS commissions (
     paid_at    TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS commissions_agent ON commissions(agent_id, paid_out);
+CREATE TABLE IF NOT EXISTS payments (              -- "I transferred" notices from shops, confirmed by the owner
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    shop_id    TEXT NOT NULL,
+    amount     INTEGER NOT NULL,
+    note       TEXT NOT NULL DEFAULT '',
+    status     TEXT NOT NULL DEFAULT 'pending',    -- pending | confirmed | rejected
+    created_at TEXT NOT NULL,
+    decided_at TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS shops (
     id            TEXT PRIMARY KEY,               -- url-safe slug, e.g. "kaomankai"
     name          TEXT NOT NULL,
@@ -334,6 +343,40 @@ class FoodDB:
                                "AND paid_out = 0 AND voided = 0", (now().isoformat(), agent_id))
             self._conn.commit()
         return amount
+
+    # ---- payment notices (shop says "I transferred"; the owner confirms after seeing the money) ----
+    def add_payment(self, shop_id: str, amount: int, note: str) -> tuple[dict, bool]:
+        """One open notice per shop: pressing the button twice returns the existing one."""
+        with self._lock:
+            r = self._conn.execute("SELECT * FROM payments WHERE shop_id = ? AND status = 'pending'", (shop_id,)).fetchone()
+            created = r is None
+            if created:
+                cur = self._conn.execute("INSERT INTO payments (shop_id,amount,note,created_at) VALUES (?,?,?,?)",
+                                         (shop_id, amount, note[:200], now().isoformat()))
+                self._conn.commit()
+                r = self._conn.execute("SELECT * FROM payments WHERE id = ?", (cur.lastrowid,)).fetchone()
+            return dict(r), created
+
+    def payments(self, status: str = "pending", shop_id: str | None = None) -> list[dict]:
+        q, args = "SELECT p.*, s.name AS shop_name FROM payments p LEFT JOIN shops s ON s.id = p.shop_id WHERE p.status = ?", [status]
+        if shop_id:
+            q += " AND p.shop_id = ?"
+            args.append(shop_id)
+        with self._lock:
+            return [dict(r) for r in self._conn.execute(q + " ORDER BY p.id", args)]
+
+    def payment(self, payment_id: int) -> dict | None:
+        with self._lock:
+            r = self._conn.execute("SELECT * FROM payments WHERE id = ?", (payment_id,)).fetchone()
+        return dict(r) if r else None
+
+    def decide_payment(self, payment_id: int, status: str) -> bool:
+        """True only for the call that moved it out of 'pending' -- a double tap cannot renew twice."""
+        with self._lock:
+            cur = self._conn.execute("UPDATE payments SET status = ?, decided_at = ? WHERE id = ? AND status = 'pending'",
+                                     (status, now().isoformat(), payment_id))
+            self._conn.commit()
+            return cur.rowcount == 1
 
     def reminded(self, shop_id: str) -> str:
         with self._lock:
