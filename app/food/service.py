@@ -6,6 +6,7 @@ Prices are always computed here from the menu in the database. The browser only 
 
 import logging
 import re
+import secrets
 import time
 from datetime import date, datetime, timedelta
 
@@ -153,6 +154,44 @@ class FoodService:
                                                         f"{(chr(10) + 'หมายเหตุ: ' + pay['note']) if pay['note'] else ''}\n"
                                                         "ตรวจยอดเข้าบัญชี แล้วกดยืนยันที่หน้าผู้ดูแล > ร้านทั้งหมด")
         return pay
+
+    def referral_source(self, ref: str) -> tuple[str, str] | None:
+        """A link says who shared it: "shop:<id>" or "agent:<id>". Returns (ref_shop, agent_id), where agent_id is the
+        salesperson at the top of the chain -- a referred shop always belongs to the same salesperson as the shop
+        that referred it, however long the chain gets."""
+        kind, _, ident = (ref or "").partition(":")
+        if kind == "shop":
+            shop = self.db.shop(ident)
+            return (shop["id"], shop["agent_id"]) if shop else None
+        if kind == "agent":
+            agent = self.db.agent(ident)
+            return ("", agent["id"]) if agent else None
+        return None
+
+    async def apply_for_shop(self, ref: str, name: str, phone: str, note: str) -> dict:
+        src = self.referral_source(ref)
+        if src is None:
+            raise FoodError(400, "ลิงก์แนะนำไม่ถูกต้อง")
+        if len(re.sub(r"\D", "", phone)) not in (9, 10):
+            raise FoodError(400, "กรอกเบอร์โทรให้ถูกต้อง (9-10 หลัก)")
+        app = self.db.add_application(name.strip(), phone.strip(), src[0], src[1], note.strip())
+        if app is None:
+            raise FoodError(409, "เบอร์นี้สมัครหรือเป็นร้านในระบบแล้ว")
+        await self._push(self.s.admin_line_user_id, f"🆕 ใบสมัครร้านใหม่: {app['name']} โทร {app['phone']}\n"
+                                                    "ดูและอนุมัติที่หน้าผู้ดูแล > ร้านทั้งหมด")
+        return app
+
+    async def approve_application(self, app_id: int, shop_id: str = "") -> tuple[dict, str]:
+        app = self.db.application(app_id)
+        if app is None:
+            raise FoodError(404, "ไม่พบใบสมัคร")
+        shop_id = shop_id or "r" + secrets.token_hex(3)
+        if self.db.shop(shop_id):
+            raise FoodError(409, "รหัสร้านนี้ถูกใช้แล้ว")
+        if not self.db.decide_application(app_id, "approved", shop_id):
+            raise FoodError(409, "ใบสมัครนี้ถูกจัดการไปแล้ว")
+        return self.db.create_shop(shop_id, app["name"], phone=app["phone"], agent_id=app["agent_id"],
+                                   referred_by=app["ref_shop"])
 
     async def confirm_plan_payment(self, payment_id: int) -> tuple[dict, dict | None]:
         pay = self.db.payment(payment_id)

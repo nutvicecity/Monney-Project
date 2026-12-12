@@ -11,6 +11,7 @@ import json
 import logging
 import re
 import secrets
+import time
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
@@ -185,6 +186,17 @@ class ShopNew(ShopAdminPatch):
     name: str = Field(min_length=1, max_length=60)
 
 
+class ApplyIn(BaseModel):
+    ref: str = Field(max_length=60)
+    name: str = Field(min_length=1, max_length=60)
+    phone: str = Field(min_length=9, max_length=20)
+    note: str = Field(default="", max_length=200)
+
+
+class ApproveIn(BaseModel):
+    shop_id: str = Field(default="", pattern=f"^({SHOP_ID})?$")
+
+
 class ItemIn(BaseModel):
     name: str | None = None
     description: str | None = None
@@ -200,6 +212,7 @@ class ItemIn(BaseModel):
 
 
 def create_app(service: FoodService | None = None) -> FastAPI:
+    apply_hits: dict[str, list[float]] = {}   # sign-up form attempts per IP (in memory is enough)
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         if app.state.svc is None:
@@ -294,6 +307,22 @@ def create_app(service: FoodService | None = None) -> FastAPI:
     @app.get("/shop", response_class=HTMLResponse)
     async def shop_app(svc: FoodService = Depends(get_svc)):
         return page("shop.html", svc)
+
+    @app.get("/apply", response_class=HTMLResponse)
+    async def apply_page(svc: FoodService = Depends(get_svc)):
+        return page("apply.html", svc)
+
+    @app.post("/api/food/apply")
+    async def apply(body: ApplyIn, request: Request, svc: FoodService = Depends(get_svc)):
+        """A shop owner who followed a friend's (or a salesperson's) link asks to join. Needs no login; the owner approves."""
+        ip = request.client.host if request.client else ""
+        t = time.time()
+        hits = [x for x in apply_hits.get(ip, []) if t - x < 3600]
+        if len(hits) >= 10:
+            raise FoodError(429, "ส่งบ่อยเกินไป ลองใหม่ภายหลัง")
+        apply_hits[ip] = [*hits, t]
+        await svc.apply_for_shop(body.ref, body.name, body.phone, body.note)
+        return {"ok": True}
 
     @app.get("/health")
     async def health():
@@ -394,7 +423,8 @@ def create_app(service: FoodService | None = None) -> FastAPI:
         pending = svc.db.payments("pending", shop["id"]) if shop else []
         return {"kind": kind, "platform": kind == "platform", "shop": shop and {**shop, "plan": svc.plan_info(shop)},
                 "pay": {"promptpay_id": svc.s.promptpay_id, "qr": bool(re.sub(r"\D", "", svc.s.promptpay_id)), "price": PLAN_PRICE, "pending": bool(pending)} if shop else None,
-                "agent": svc.db.agent(ident) if kind == "agent" else None}
+                "agent": svc.db.agent(ident) if kind == "agent" else None,
+                "refer": {"link": apply_link(svc, "shop:" + shop["id"]), "count": len(svc.db.referred_shops(shop["id"]))} if shop else None}
 
     @app.get("/admin/food/orders")
     async def shop_orders(view: str = "active", shop: str = "", role: dict = Depends(admin_role),
@@ -498,6 +528,24 @@ def create_app(service: FoodService | None = None) -> FastAPI:
             raise FoodError(409, "ร้านนี้ตั้งค่าส่งเอง (เปลี่ยนได้ที่ ตั้งค่าร้าน)")
         await svc.call_rider(order_id)
         return order_view(svc.db.order(order_id), svc, for_shop=True)
+
+    # ---- referral applications: the owner approves shops that arrived through a link ----
+    @app.get("/admin/food/applications", dependencies=[Depends(require_platform)])
+    async def list_applications(svc: FoodService = Depends(get_svc)):
+        return [{**a, "agent_name": (svc.db.agent(a["agent_id"]) or {}).get("name", "")} for a in svc.db.applications()]
+
+    @app.post("/admin/food/applications/{app_id}/approve", dependencies=[Depends(require_platform)])
+    async def approve_application(app_id: int, body: ApproveIn | None = None, svc: FoodService = Depends(get_svc)):
+        shop, token = await svc.approve_application(app_id, (body or ApproveIn()).shop_id)
+        return {"shop": shop, "password": token, "link": shop_link(svc, shop["id"])}
+
+    @app.post("/admin/food/applications/{app_id}/reject", dependencies=[Depends(require_platform)])
+    async def reject_application(app_id: int, svc: FoodService = Depends(get_svc)):
+        if svc.db.application(app_id) is None:
+            raise HTTPException(status_code=404)
+        if not svc.db.decide_application(app_id, "rejected"):
+            raise FoodError(409, "ใบสมัครนี้ถูกจัดการไปแล้ว")
+        return {"ok": True}
 
     # ---- platform owner only: create / manage shops ----------------------
     @app.get("/admin/food/shops", dependencies=[Depends(require_platform)])
@@ -618,9 +666,11 @@ def create_app(service: FoodService | None = None) -> FastAPI:
 
     @app.get("/admin/food/agent/summary")
     async def agent_summary(agent_id: str = Depends(agent_role), svc: FoodService = Depends(get_svc)):
-        shops = [{"id": sh["id"], "name": sh["name"], "plan": svc.plan_info(sh), "active": sh["active"]}
+        shops = [{"id": sh["id"], "name": sh["name"], "plan": svc.plan_info(sh), "active": sh["active"],
+                  "referred_by": sh["referred_by"]}
                  for sh in svc.db.agent_shops(agent_id)]   # no orders, customers or passwords
         return {"agent": svc.db.agent(agent_id), "totals": svc.db.agent_totals(agent_id), "shops": shops,
+                "link": apply_link(svc, "agent:" + agent_id),
                 "commissions": svc.db.commissions(agent_id, 60)}
 
     @app.get("/admin/food/riders", dependencies=[Depends(require_platform)])
@@ -688,6 +738,11 @@ def create_app(service: FoodService | None = None) -> FastAPI:
 
 def app_link(svc: FoodService) -> str:
     return f"https://liff.line.me/{svc.s.liff_id}" if svc.s.liff_id else svc.s.public_base_url + "/food"
+
+
+def apply_link(svc: FoodService, ref: str) -> str:
+    """The sign-up link for a new shop owner: a plain web page, so it works before they have anything set up."""
+    return f"{svc.s.public_base_url}/apply?ref={ref}"
 
 
 def shop_link(svc: FoodService, shop_id: str) -> str:

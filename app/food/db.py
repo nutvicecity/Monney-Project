@@ -1,6 +1,7 @@
 """SQLite storage for the food-ordering app: menu, orders, customers' points."""
 
 import hashlib
+import re
 import json
 import secrets
 import sqlite3
@@ -105,6 +106,18 @@ CREATE TABLE IF NOT EXISTS payments (              -- "I transferred" notices fr
     created_at TEXT NOT NULL,
     decided_at TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS applications (          -- new shops that came through a referral link; the owner approves them
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT NOT NULL,
+    phone      TEXT NOT NULL,
+    note       TEXT NOT NULL DEFAULT '',
+    ref_shop   TEXT NOT NULL DEFAULT '',            -- the shop that shared the link ('' = a salesperson's own link)
+    agent_id   TEXT NOT NULL DEFAULT '',            -- the salesperson at the top of the chain: gets the share for good
+    status     TEXT NOT NULL DEFAULT 'pending',     -- pending | approved | rejected
+    shop_id    TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    decided_at TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS shops (
     id            TEXT PRIMARY KEY,               -- url-safe slug, e.g. "kaomankai"
     name          TEXT NOT NULL,
@@ -124,7 +137,7 @@ CREATE TABLE IF NOT EXISTS shops (
 
 SHOP_ID = r"[a-z0-9][a-z0-9-]{1,29}"
 SHOP_FIELDS = ("name", "tagline", "line_user_id", "delivery_fee", "allow_cod", "online_pay", "listed", "open", "active",
-               "sort", "paid_until", "plan_kind", "delivery_by", "address", "phone", "agent_id")
+               "sort", "paid_until", "plan_kind", "delivery_by", "address", "phone", "agent_id", "referred_by")
 # columns added after the first release: (table, column, DDL) -- applied to existing databases on start
 MIGRATIONS = [
     ("menu_items", "shop_id", "TEXT NOT NULL DEFAULT ''"), ("extras", "shop_id", "TEXT NOT NULL DEFAULT ''"),
@@ -134,6 +147,7 @@ MIGRATIONS = [
     ("shops", "plan_kind", "TEXT NOT NULL DEFAULT ''"), ("shops", "remind_sent", "TEXT NOT NULL DEFAULT ''"),
     ("shops", "delivery_by", "TEXT NOT NULL DEFAULT 'shop'"), ("shops", "address", "TEXT NOT NULL DEFAULT ''"),
     ("shops", "phone", "TEXT NOT NULL DEFAULT ''"), ("shops", "agent_id", "TEXT NOT NULL DEFAULT ''"),
+    ("shops", "referred_by", "TEXT NOT NULL DEFAULT ''"),
 ]
 
 
@@ -191,16 +205,16 @@ class FoodDB:
         token = secrets.token_urlsafe(12)
         vals = {"tagline": "", "line_user_id": "", "delivery_fee": 30, "allow_cod": 1, "online_pay": 0, "listed": 1,
                 "open": 1, "active": 1, "sort": 0, "paid_until": "", "plan_kind": "", "delivery_by": "shop",
-                "address": "", "phone": "", "agent_id": "", **{k: v for k, v in fields.items() if k in SHOP_FIELDS and v is not None}}
+                "address": "", "phone": "", "agent_id": "", "referred_by": "", **{k: v for k, v in fields.items() if k in SHOP_FIELDS and v is not None}}
         with self._lock:
             self._conn.execute(
                 "INSERT INTO shops (id,name,tagline,token_hash,line_user_id,delivery_fee,allow_cod,online_pay,listed,"
-                "open,active,sort,paid_until,plan_kind,delivery_by,address,phone,agent_id,created_at) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "open,active,sort,paid_until,plan_kind,delivery_by,address,phone,agent_id,referred_by,created_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (shop_id, name, vals["tagline"], hash_token(token), vals["line_user_id"], vals["delivery_fee"],
                  vals["allow_cod"], vals["online_pay"], vals["listed"], vals["open"], vals["active"], vals["sort"],
                  vals["paid_until"], vals["plan_kind"], vals["delivery_by"], vals["address"], vals["phone"],
-                 vals["agent_id"], now().isoformat()))
+                 vals["agent_id"], vals["referred_by"], now().isoformat()))
             self._conn.commit()
         return self.shop(shop_id), token
 
@@ -343,6 +357,45 @@ class FoodDB:
                                "AND paid_out = 0 AND voided = 0", (now().isoformat(), agent_id))
             self._conn.commit()
         return amount
+
+    # ---- referral applications ---------------------------------------------------
+    def add_application(self, name: str, phone: str, ref_shop: str, agent_id: str, note: str = "") -> dict | None:
+        """None when this phone number already belongs to a shop or an open/approved application."""
+        digits = re.sub(r"\D", "", phone)
+        with self._lock:
+            for (p,) in (*self._conn.execute("SELECT phone FROM shops"),
+                         *self._conn.execute("SELECT phone FROM applications WHERE status != 'rejected'")):
+                if re.sub(r"\D", "", p) == digits:
+                    return None
+            cur = self._conn.execute(
+                "INSERT INTO applications (name,phone,note,ref_shop,agent_id,created_at) VALUES (?,?,?,?,?,?)",
+                (name, phone, note[:200], ref_shop, agent_id, now().isoformat()))
+            self._conn.commit()
+            return dict(self._conn.execute("SELECT * FROM applications WHERE id = ?", (cur.lastrowid,)).fetchone())
+
+    def applications(self, status: str = "pending") -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT a.*, COALESCE(s.name, '') AS ref_name FROM applications a LEFT JOIN shops s ON s.id = a.ref_shop "
+                "WHERE a.status = ? ORDER BY a.id", (status,)).fetchall()
+        return [dict(r) for r in rows]
+
+    def application(self, app_id: int) -> dict | None:
+        with self._lock:
+            r = self._conn.execute("SELECT * FROM applications WHERE id = ?", (app_id,)).fetchone()
+        return dict(r) if r else None
+
+    def decide_application(self, app_id: int, status: str, shop_id: str = "") -> bool:
+        with self._lock:
+            cur = self._conn.execute("UPDATE applications SET status = ?, shop_id = ?, decided_at = ? "
+                                     "WHERE id = ? AND status = 'pending'", (status, shop_id, now().isoformat(), app_id))
+            self._conn.commit()
+            return cur.rowcount == 1
+
+    def referred_shops(self, shop_id: str) -> list[dict]:
+        with self._lock:
+            return [_shop(r) for r in self._conn.execute(
+                "SELECT * FROM shops WHERE referred_by = ? ORDER BY created_at", (shop_id,))]
 
     # ---- payment notices (shop says "I transferred"; the owner confirms after seeing the money) ----
     def add_payment(self, shop_id: str, amount: int, note: str) -> tuple[dict, bool]:

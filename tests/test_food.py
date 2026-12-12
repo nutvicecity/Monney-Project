@@ -951,3 +951,81 @@ def test_drinks_have_no_spice_level_in_the_order(env):
     assert r.status_code == 200, r.text
     items = {i["id"]: i for i in r.json()["items"]}
     assert items["main.tea"]["spice"] == 0 and items["main.rice"]["spice"] == 2
+
+
+# ---- referral chain: every shop below a salesperson pays that salesperson, however deep ----
+def apply(client, ref, name, phone, **kw):
+    return client.post("/api/food/apply", json={"ref": ref, "name": name, "phone": phone, **kw})
+
+
+def approve_next(client):
+    [a] = client.get("/admin/food/applications", headers=ADMIN).json()
+    r = client.post(f"/admin/food/applications/{a['id']}/approve", json={}, headers=ADMIN)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_referral_chain_pays_the_top_salesperson_at_every_depth(env):
+    client, svc, fake, sent = env
+    make_agent(client, line_user_id="UAGENT")
+    # S's own link -> shop A -> B -> C
+    assert apply(client, "agent:somchai", "ร้าน A", "081-111-1111").status_code == 200
+    a = approve_next(client)
+    assert a["shop"]["agent_id"] == "somchai" and a["shop"]["referred_by"] == ""
+    assert apply(client, f"shop:{a['shop']['id']}", "ร้าน B", "082-222-2222").status_code == 200
+    b = approve_next(client)
+    assert b["shop"]["agent_id"] == "somchai" and b["shop"]["referred_by"] == a["shop"]["id"]
+    assert apply(client, f"shop:{b['shop']['id']}", "ร้าน C", "083-333-3333").status_code == 200
+    c = approve_next(client)
+    assert c["shop"]["agent_id"] == "somchai"
+    for s in (a, b, c):
+        r = client.post(f"/admin/food/shops/{s['shop']['id']}/renew", headers=ADMIN).json()
+        assert r["commission"]["agent_id"] == "somchai" and r["commission"]["amount"] == 99
+    # only one person is ever paid
+    assert [x["id"] for x in client.get("/admin/food/agents", headers=ADMIN).json()] == ["somchai"]
+    assert client.get("/admin/food/agents", headers=ADMIN).json()[0]["owed"] == 297
+
+
+def test_referral_without_a_salesperson_pays_nobody_and_inactive_agent_pays_owner(env):
+    client, svc, fake, sent = env
+    make_shop(client, "plain", "ร้านไม่มีเซลล์")
+    apply(client, "shop:plain", "ร้านเพื่อน", "081-000-0001")
+    s = approve_next(client)["shop"]
+    assert s["agent_id"] == "" and s["referred_by"] == "plain"
+    assert client.post(f"/admin/food/shops/{s['id']}/renew", headers=ADMIN).json()["commission"] is None
+    make_agent(client)
+    apply(client, "agent:somchai", "ร้านใหม่", "081-000-0002")
+    s2 = approve_next(client)["shop"]
+    client.put("/admin/food/agents/somchai", json={"active": 0}, headers=ADMIN)       # salesperson left
+    assert client.post(f"/admin/food/shops/{s2['id']}/renew", headers=ADMIN).json()["commission"] is None
+
+
+def test_apply_rules_bad_link_duplicates_phone_and_rate_limit(env):
+    client, svc, fake, sent = env
+    make_agent(client)
+    make_shop(client, "plain", "ร้าน", phone="090-999-9999")
+    assert apply(client, "shop:nope", "x", "081-234-5678").status_code == 400
+    assert apply(client, "", "x", "081-234-5678").status_code == 400
+    assert apply(client, "agent:somchai", "x", "123").status_code in (400, 422)
+    assert apply(client, "agent:somchai", "ซ้ำเบอร์ร้านเดิม", "0909999999").status_code == 409     # same number as an existing shop
+    assert apply(client, "agent:somchai", "ร้านจริง", "081-234-5678").status_code == 200
+    assert apply(client, "agent:somchai", "สมัครซ้ำ", "0812345678").status_code == 409            # same number, other formatting
+    app_id = client.get("/admin/food/applications", headers=ADMIN).json()[0]["id"]
+    assert client.post(f"/admin/food/applications/{app_id}/reject", headers=ADMIN).status_code == 200
+    assert client.post(f"/admin/food/applications/{app_id}/approve", json={}, headers=ADMIN).status_code == 409   # already decided
+    assert apply(client, "agent:somchai", "ร้านจริง สมัครใหม่", "081-234-5678").status_code == 200   # a rejected number may retry
+    codes = [apply(client, "agent:somchai", f"ร้าน{i}", f"08{i:08d}").status_code for i in range(10)]
+    assert 429 in codes
+
+
+def test_applications_are_owner_only_and_shop_sees_its_referral_link(env):
+    client, svc, fake, sent = env
+    pw, h = make_shop(client, "plain", "ร้าน")
+    assert client.get("/admin/food/applications", headers=h).status_code in (401, 403)
+    assert client.post("/admin/food/applications/1/approve", json={}, headers=h).status_code in (401, 403)
+    me = client.get("/admin/food/me", headers=h).json()
+    assert me["refer"]["link"] == "https://shop.example.com/apply?ref=shop:plain" and me["refer"]["count"] == 0
+    apply(client, "shop:plain", "ร้านเพื่อน", "081-555-5555")
+    approve_next(client)
+    assert client.get("/admin/food/me", headers=h).json()["refer"]["count"] == 1
+    assert client.get("/apply").status_code == 200
