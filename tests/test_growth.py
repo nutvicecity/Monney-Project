@@ -176,3 +176,31 @@ def test_admin_remind_command(env):
     set_times(h, "USOON", trial_end=dbmod.now() + timedelta(days=1))
     post_events(client, text_event("เตือน", user="UADMIN"))
     assert "ส่งข้อความเตือนแล้ว 1 คน" in texts(sent)[-1]
+
+
+def test_partner_page_shows_only_the_partners_own_chain_without_customer_ids(env):
+    client, h, sent = env
+    post_events(client, text_event("ตัวแทน เพิ่ม KRUPLOY ครูพลอย", user="UADMIN"))
+    msg = texts(sent)[-1]
+    assert "/partner" in msg and "รหัสผ่าน" in msg
+    pw = msg.split("รหัสผ่าน (แสดงครั้งเดียว ส่งให้ตัวแทนเอง): ")[1].split("\n")[0]
+    post_events(client, text_event("พาร์ทเนอร์ เพิ่ม OTHERX 30 อื่น", user="UADMIN"))
+    post_events(client, text_event("โค้ด KRUPLOY", user="USECRETA"))
+    post_events(client, text_event("โค้ด " + h.db.referral_code("USECRETA", 7), user="USECRETB"))
+    post_events(client, text_event("โค้ด OTHERX", user="UOTHER"))
+    h.db.add_paid_months("USECRETA", 1, 299, trial_days=7)
+    r = client.post("/api/partner/summary", headers={"Authorization": f"Bearer {pw}"})
+    assert r.status_code == 200
+    d = r.json()
+    assert d["code"] == "KRUPLOY" and d["totals"]["signups"] == 2 and d["totals"]["owed"] == 99
+    assert [c["via"] for c in d["customers"]] == ["code", "friend"] and d["customers"][0]["earned"] == 99
+    assert "USECRET" not in r.text and "UOTHER" not in r.text          # no LINE ids, nobody else's customers
+    assert client.post("/api/partner/summary", headers={"Authorization": "Bearer nope"}).status_code == 401
+    assert client.post("/api/partner/summary").status_code == 401
+    assert client.get("/partner").status_code == 200
+    post_events(client, text_event("ตัวแทน รีเซ็ต KRUPLOY", user="UADMIN"))
+    pw2 = texts(sent)[-1].split("\n")[1]
+    assert pw2 != pw and client.post("/api/partner/summary", headers={"Authorization": f"Bearer {pw}"}).status_code == 401
+    assert client.post("/api/partner/summary", headers={"Authorization": f"Bearer {pw2}"}).status_code == 200
+    codes = [client.post("/api/partner/summary", headers={"Authorization": "Bearer bad"}).status_code for _ in range(25)]
+    assert codes[0] == 401 and codes[-1] == 429                           # guessing is throttled

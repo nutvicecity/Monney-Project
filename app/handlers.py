@@ -195,6 +195,7 @@ class BotHandler:
             "• พาร์ทเนอร์ เพิ่ม KRUPLOY 30 ครูพลอย — เพิ่มพาร์ทเนอร์ (โค้ด, %คอม, ชื่อ)\n"
             "• ตัวแทน เพิ่ม KRUPLOY ครูพลอย — เพิ่มตัวแทนขาย รับ 99 บาท/คน/เดือน ทั้งสายที่ชวนต่อ\n"
             "• ตัวแทน จ่าย KRUPLOY 500 — บันทึกว่าโอนให้ตัวแทนแล้ว\n"
+            "• ตัวแทน รีเซ็ต KRUPLOY — ออกรหัสผ่านใหม่สำหรับหน้า /partner ของตัวแทน\n"
             "• เตือน — ส่งข้อความเตือนหมดอายุตอนนี้ (ปกติส่งเองทุกวัน 10:00)\n"
             f"คลิปอัตโนมัติ: {'ทุกวัน ' + str(self.s.marketing_hour).zfill(2) + ':00 น.' if self.s.marketing_daily else 'ปิด'}"
         )
@@ -255,13 +256,22 @@ class BotHandler:
                 msg = f"✅ บันทึกว่าโอนให้ {code} {int(parts[3]):,} บาทแล้ว\n\n{self.partners_text()}"
             await self.line.send(user_id, reply_token, msg)
             return True
+        if len(parts) >= 3 and parts[0] in ADMIN_AGENTS and parts[1] in ("รีเซ็ต", "reset"):
+            token = self.db.set_partner_token(parts[2])
+            msg = (f"🔑 รหัสผ่านใหม่ของ {parts[2].upper()} (แสดงครั้งเดียว รหัสเดิมใช้ไม่ได้แล้ว):\n{token}" if token
+                   else "ไม่พบโค้ดตัวแทนนี้")
+            await self.line.send(user_id, reply_token, msg)
+            return True
         if len(parts) >= 3 and parts[0] in ADMIN_AGENTS and parts[1] in ("เพิ่ม", "add"):
             code, name = parts[2].upper(), " ".join(parts[3:]) or parts[2].upper()
             if not (code.isalnum() and code.isascii() and 4 <= len(code) <= 12):
                 msg = "รูปแบบ: ตัวแทน เพิ่ม KRUPLOY ครูพลอย\n(โค้ดภาษาอังกฤษ/ตัวเลข 4-12 ตัว)"
             elif self.db.add_partner(code, name, 0, growth.AGENT_RATE_THB):
+                token = self.db.set_partner_token(code)
                 msg = (f"✅ เพิ่มตัวแทน {code} ({name}) รับ {growth.AGENT_RATE_THB} บาท/คน/เดือน "
                        f"ทุกคนที่ใช้โค้ดนี้และเพื่อนที่คนเหล่านั้นชวนต่อทุกชั้น\n\n"
+                       f"หน้าดูยอดของตัวแทน: {self.s.public_base_url or '(ตั้ง PUBLIC_BASE_URL)'}/partner\n"
+                       f"รหัสผ่าน (แสดงครั้งเดียว ส่งให้ตัวแทนเอง): {token}\n\n"
                        f"ข้อความให้ตัวแทนส่งต่อ:\n{growth.share_text(code, self.s.line_bot_id, self.s.profile)}")
             else:
                 msg = f"โค้ด {code} มีอยู่แล้ว ลองโค้ดอื่นค่ะ"

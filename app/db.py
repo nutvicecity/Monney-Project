@@ -1,5 +1,6 @@
 """SQLite storage for users, subscriptions and usage stats."""
 
+import hashlib
 import secrets
 import sqlite3
 import threading
@@ -91,7 +92,8 @@ class Database:
                 if col not in ucols:
                     self._conn.execute(f"ALTER TABLE users ADD COLUMN {col} {ddl}")
             pcols = {r["name"] for r in self._conn.execute("PRAGMA table_info(partners)")}
-            for col, ddl in (("rate_thb", "INTEGER"), ("paid_thb", "INTEGER NOT NULL DEFAULT 0")):
+            for col, ddl in (("rate_thb", "INTEGER"), ("paid_thb", "INTEGER NOT NULL DEFAULT 0"),
+                             ("token_hash", "TEXT")):   # password for the partner's own /partner page
                 if col not in pcols:   # rate_thb: fixed baht per paid 30 days; NULL = the older %-of-revenue partner
                     self._conn.execute(f"ALTER TABLE partners ADD COLUMN {col} {ddl}")
             self._conn.execute("UPDATE users SET agent = referred_by WHERE agent IS NULL AND referred_by IN "
@@ -421,6 +423,49 @@ class Database:
                 d["owed"] = d["earned_total"] - r["paid_thb"]
             out.append(d)
         return out
+
+    def set_partner_token(self, code: str) -> str | None:
+        """New password for the partner's page (the old one stops working). Only ever returned here."""
+        token = secrets.token_urlsafe(9)
+        with self._lock:
+            cur = self._conn.execute("UPDATE partners SET token_hash = ? WHERE code = ?",
+                                     (hashlib.sha256(token.encode()).hexdigest(), code.strip().upper()))
+            self._conn.commit()
+        return token if cur.rowcount == 1 else None
+
+    def partner_summary(self, token: str) -> dict | None:
+        """Everything a partner may see about their own chain. Customers are numbered, never named: no LINE ids."""
+        if not token:
+            return None
+        h = hashlib.sha256(token.encode()).hexdigest()
+        with self._lock:
+            p = self._conn.execute("SELECT code FROM partners WHERE token_hash = ?", (h,)).fetchone()
+        if p is None:
+            return None
+        code = p["code"]
+        rep = next(r for r in self.partner_report() if r["code"] == code)
+        t = now()
+        with self._lock:
+            users = self._conn.execute(
+                "SELECT u.line_user_id, u.created_at, u.referred_by, u.paid_until, u.trial_ends_at,"
+                " (SELECT COALESCE(SUM(pay.months),0) FROM payments pay WHERE pay.line_user_id = u.line_user_id"
+                "  AND pay.amount_thb > 0) AS months FROM users u WHERE u.agent = ? ORDER BY u.created_at", (code,)).fetchall()
+            by_month = self._conn.execute(
+                "SELECT substr(pay.created_at,1,7) AS m, SUM(pay.months) AS months FROM payments pay JOIN users u"
+                " ON u.line_user_id = pay.line_user_id WHERE u.agent = ? AND pay.amount_thb > 0"
+                " GROUP BY m ORDER BY m DESC LIMIT 12", (code,)).fetchall()
+        rate = rep["rate_thb"]
+        customers = []
+        for i, u in enumerate(users, 1):
+            paid, trial = _parse(u["paid_until"]), _parse(u["trial_ends_at"])
+            status = "paid" if paid and paid > t else "trial" if trial and trial > t else "expired"
+            customers.append({"n": i, "joined": u["created_at"][:10], "via": "code" if u["referred_by"] == code else "friend",
+                              "status": status, "months": u["months"], "earned": u["months"] * rate if rate is not None else None})
+        return {"code": code, "name": rep["name"], "rate": rate, "pct": rep["commission_pct"],
+                "totals": {k: rep[k] for k in ("signups", "via_friends", "paying", "commission", "earned_total", "paid_thb", "owed")},
+                "customers": customers,
+                "months": [{"month": m["m"], "months": m["months"], "earned": m["months"] * rate if rate is not None else None}
+                           for m in by_month]}
 
     def record_partner_payout(self, code: str, amount: int) -> bool:
         with self._lock:
