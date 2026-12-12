@@ -99,32 +99,64 @@ class FoodService:
         self._tokens[token] = (time.time() + min(int(info.get("expires_in", 300)), 300), uid, name)
         return uid, name
 
-    # ---- menu ----------------------------------------------------------
-    def public_menu(self) -> dict:
+    # ---- shops & menu --------------------------------------------------
+    def resolve_shop(self, shop_id: str | None) -> dict:
+        """The shop an API call is about. With a single shop the id may be left out (old links keep working)."""
+        if not shop_id:
+            shops = self.db.shops()
+            if len(shops) != 1:
+                raise FoodError(400, "กรุณาเลือกร้าน")
+            return shops[0]
+        shop = self.db.shop(str(shop_id))
+        if shop is None or not shop["active"]:
+            raise FoodError(404, "ไม่พบร้านนี้")
+        return shop
+
+    def shop_can_pay_online(self, shop: dict) -> bool:
+        return self.omise is not None and bool(shop["online_pay"])
+
+    def public_shops(self) -> list[dict]:
+        out = []
+        for sh in self.db.shops():
+            items = [i for i in self.db.menu(sh["id"]) if i["available"]]
+            first = items[0] if items else None
+            out.append({"id": sh["id"], "name": sh["name"], "tagline": sh["tagline"], "open": bool(sh["open"]),
+                        "delivery_fee": sh["delivery_fee"], "dishes": len(items),
+                        "from_price": min((i["price"] for i in items), default=None),
+                        "kind": first["kind"] if first else "rice", "img_url": first["img_url"] if first else ""})
+        return out
+
+    def public_menu(self, shop_id: str | None = None) -> dict:
+        sh = self.resolve_shop(shop_id)
         return {
-            "shop": {"name": self.s.shop_name, "delivery_fee": self.s.delivery_fee_thb, "cod": self.s.allow_cod,
-                     "promptpay": self.omise is not None, "redeem_points": REDEEM_POINTS,
+            "shop": {"id": sh["id"], "name": sh["name"], "tagline": sh["tagline"], "open": bool(sh["open"]),
+                     "delivery_fee": sh["delivery_fee"], "cod": bool(sh["allow_cod"]),
+                     "promptpay": self.shop_can_pay_online(sh), "redeem_points": REDEEM_POINTS,
                      "redeem_baht": REDEEM_BAHT, "redeem_min_food": REDEEM_MIN_FOOD,
                      "points_per_baht": POINTS_PER_BAHT},
             "items": [{k: i[k] for k in ("id", "name", "description", "price", "category", "kind", "img_url", "tag",
-                                         "prep_min", "available")} for i in self.db.menu()],
-            "extras": [{k: e[k] for k in ("id", "label", "price")} for e in self.db.extras()],
+                                         "prep_min", "available")} for i in self.db.menu(sh["id"])],
+            "extras": [{k: e[k] for k in ("id", "label", "price")} for e in self.db.extras(sh["id"])],
             "spice": list(SPICE),
         }
 
+    def shop_name(self, order: dict) -> str:
+        sh = self.db.shop(order.get("shop_id", ""))
+        return sh["name"] if sh else self.s.shop_name
+
     # ---- pricing -------------------------------------------------------
-    def build_items(self, raw_items: list) -> list[dict]:
+    def build_items(self, raw_items: list, shop_id: str) -> list[dict]:
         if not isinstance(raw_items, list) or not raw_items:
             raise FoodError(400, "ตะกร้าว่างเปล่า")
         if len(raw_items) > MAX_LINES:
             raise FoodError(400, "สั่งได้ไม่เกิน 30 รายการต่อครั้ง")
-        extras = {e["id"]: e for e in self.db.extras()}
+        extras = {e["id"]: e for e in self.db.extras(shop_id)}
         lines = []
         for raw in raw_items:
             if not isinstance(raw, dict):
                 raise FoodError(400, "รูปแบบรายการไม่ถูกต้อง")
             item = self.db.menu_item(str(raw.get("id", "")))
-            if item is None or not item["active"]:
+            if item is None or not item["active"] or item["shop_id"] != shop_id:
                 raise FoodError(400, "มีเมนูที่ไม่มีในร้านแล้ว กรุณาเลือกใหม่")
             if not item["available"]:
                 raise FoodError(409, f"ขออภัย {item['name']} หมดแล้ววันนี้")
@@ -144,9 +176,9 @@ class FoodService:
                           "note": str(raw.get("note") or "").strip()[:200]})
         return lines
 
-    def quote(self, lines: list[dict], mode: str, use_points: bool, points: int) -> dict:
+    def quote(self, lines: list[dict], mode: str, use_points: bool, points: int, delivery_fee: int) -> dict:
         food = sum(l["unit"] * l["qty"] for l in lines)
-        fee = self.s.delivery_fee_thb if mode == "delivery" else 0
+        fee = delivery_fee if mode == "delivery" else 0
         redeem = use_points and points >= REDEEM_POINTS and food >= REDEEM_MIN_FOOD
         discount = REDEEM_BAHT if redeem else 0
         return {"food_total": food, "fee": fee, "points_used": REDEEM_POINTS if redeem else 0,
@@ -154,13 +186,16 @@ class FoodService:
 
     # ---- checkout ------------------------------------------------------
     async def place_order(self, user_id: str, name: str, body: dict) -> dict:
+        shop = self.resolve_shop(body.get("shop"))
+        if not shop["open"]:
+            raise FoodError(409, f"ขณะนี้ {shop['name']} ปิดรับออเดอร์ค่ะ")
         mode = body.get("mode")
         if mode not in MODES:
             raise FoodError(400, "กรุณาเลือกวิธีรับอาหาร")
         pay = body.get("pay")
-        if pay == "pp" and self.omise is None:
+        if pay == "pp" and not self.shop_can_pay_online(shop):
             raise FoodError(400, "ร้านนี้ยังไม่เปิดรับชำระด้วยพร้อมเพย์")
-        if pay == "cod" and not self.s.allow_cod:
+        if pay == "cod" and not shop["allow_cod"]:
             raise FoodError(400, "ร้านนี้ไม่รับเงินสด กรุณาจ่ายด้วยพร้อมเพย์")
         if pay not in ("pp", "cod"):
             raise FoodError(400, "กรุณาเลือกวิธีชำระเงิน")
@@ -175,11 +210,11 @@ class FoodService:
         if mode == "dine" and not table:
             raise FoodError(400, "กรุณากรอกเลขโต๊ะ")
 
-        lines = self.build_items(body.get("items"))
+        lines = self.build_items(body.get("items"), shop["id"])
         customer = self.db.customer(user_id, name)
-        q = self.quote(lines, mode, bool(body.get("use_points")), customer["points"])
+        q = self.quote(lines, mode, bool(body.get("use_points")), customer["points"], shop["delivery_fee"])
         order = self.db.create_order({
-            "line_user_id": user_id, "display_name": name or customer["display_name"], "mode": mode,
+            "shop_id": shop["id"], "line_user_id": user_id, "display_name": name or customer["display_name"], "mode": mode,
             "address": address, "table_no": table, "phone": phone,
             "note": str(body.get("note") or "").strip()[:300], "items": lines, **q,
             "pay_method": pay, "pay_status": "pending" if pay == "pp" else "cod",
@@ -192,7 +227,7 @@ class FoodService:
         if pay == "pp":
             try:
                 charge = await self.omise.create_promptpay_charge(
-                    order["total"], {"order_id": order["id"], "line_user_id": user_id})
+                    order["total"], {"order_id": order["id"], "shop_id": shop["id"], "line_user_id": user_id})
             except OmiseError:
                 log.exception("Could not create Omise charge for order %s", order["id"])
                 self.db.cancel(order["id"], "failed")
@@ -251,13 +286,13 @@ class FoodService:
             if not self.db.cancel(order_id):
                 raise FoodError(409, "ยกเลิกออเดอร์นี้ไม่ได้")
             order = self.db.order(order_id)
-            await self._push(order["line_user_id"], f"ขออภัยค่ะ ออเดอร์ #{order_id} ถูกยกเลิกโดยร้าน"
+            await self._push(order["line_user_id"], f"ขออภัยค่ะ ออเดอร์ #{order_id} ถูกยกเลิกโดย {self.shop_name(order)}"
                                  + ("\nร้านจะติดต่อเรื่องคืนเงินให้ค่ะ" if order["pay_status"] == "paid" else ""))
             return order
         order = self.db.advance(order_id, status, POINTS_PER_BAHT)
         if order is None:
             raise FoodError(409, "เปลี่ยนสถานะไม่ได้ (ย้อนสถานะหรือข้ามขั้นไม่ได้)")
-        text = f"🍽 ออเดอร์ #{order['id']}: {status_label(order)}"
+        text = f"🍽 {self.shop_name(order)} · ออเดอร์ #{order['id']}: {status_label(order)}"
         if status == "done" and order["points_earned"]:
             text += f"\nได้รับ {order['points_earned']} แต้มสะสม ขอบคุณที่อุดหนุนค่ะ 🙏"
         await self._push(order["line_user_id"], text)
@@ -274,14 +309,17 @@ class FoodService:
     async def on_order_confirmed(self, order: dict) -> None:
         """Order is real (paid by PromptPay, or cash on delivery): tell the customer and the shop."""
         paid = "ชำระผ่านพร้อมเพย์แล้ว" if order["pay_method"] == "pp" else "จ่ายเงินสดเมื่อรับอาหาร"
+        shop = self.db.shop(order.get("shop_id", "")) or {}
+        sname = shop.get("name") or self.s.shop_name
         await self._push(order["line_user_id"],
-                             f"✅ ร้านได้รับออเดอร์ #{order['id']} แล้วค่ะ\nยอด {baht(order['total'])} ({paid})\n"
+                             f"✅ {sname} ได้รับออเดอร์ #{order['id']} แล้วค่ะ\nยอด {baht(order['total'])} ({paid})\n"
                              "จะแจ้งทุกสถานะในแชทนี้ ติดตามได้ที่เมนู “ออเดอร์ของฉัน” ค่ะ")
-        if self.s.admin_line_user_id:
-            await self._push(self.s.admin_line_user_id, shop_ticket(order))
+        owner = shop.get("line_user_id") or self.s.admin_line_user_id  # shops without their own LINE go to the platform owner
+        if owner:
+            await self._push(owner, shop_ticket(order, sname))
 
 
-def shop_ticket(order: dict) -> str:
+def shop_ticket(order: dict, shop_name: str = "") -> str:
     lines = []
     for it in order["items"]:
         extra = "".join(f" +{e['label']}" for e in it["extras"])
@@ -290,7 +328,8 @@ def shop_ticket(order: dict) -> str:
     where = {"delivery": f"จัดส่ง: {order['address']} โทร {order['phone']}", "pickup": "รับที่ร้าน",
              "dine": f"ทานที่ร้าน โต๊ะ {order['table_no']}"}[order["mode"]]
     pay = "ชำระแล้ว" if order["pay_status"] == "paid" else "เก็บเงินสด"
-    text = f"🔔 ออเดอร์ใหม่ #{order['id']} · {baht(order['total'])} ({pay})\n" + "\n".join(lines) + f"\n{where}"
+    head = f"🔔 {shop_name} · " if shop_name else "🔔 "
+    text = f"{head}ออเดอร์ใหม่ #{order['id']} · {baht(order['total'])} ({pay})\n" + "\n".join(lines) + f"\n{where}"
     if order["note"]:
         text += f"\nหมายเหตุ: {order['note']}"
     return text

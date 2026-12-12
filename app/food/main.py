@@ -1,10 +1,12 @@
 """Food-ordering server: LIFF customer app, shop dashboard, LINE bot webhook, Omise PromptPay.
 
 Run:  uvicorn app.food.main:app --port 8000
-One shop per deployment (set SHOP_NAME, LIFF_ID, ADMIN_TOKEN ... see .env.example).
+Many shops in one deployment: the platform owner (ADMIN_TOKEN) creates shops in /shop; each shop gets its
+own dashboard password and only ever sees its own orders and menu.
 """
 
 import asyncio
+import hmac
 import json
 import logging
 import re
@@ -18,7 +20,7 @@ from pydantic import BaseModel, Field
 from ..config import Settings, load_settings
 from ..line_api import LineClient, verify_signature
 from ..omise import OmiseClient, OmiseError
-from .db import ACTIVE, FoodDB
+from .db import ACTIVE, SHOP_ID, FoodDB
 from .qr import to_png
 from .seed import seed_demo_menu
 from .service import FoodError, FoodService, STEP_TEXT, baht, status_label
@@ -29,9 +31,15 @@ STATIC = Path(__file__).parent / "static"
 
 def build_service(settings: Settings) -> FoodService:
     db = FoodDB(settings.db_path)
-    if not db.menu(include_hidden=True):
-        seed_demo_menu(db)
-        log.info("Menu was empty: loaded the demo menu (edit it in /shop)")
+    if not db.shops(include_inactive=True):
+        # first start (or an upgrade from the one-shop version): create the first shop from the .env settings
+        # and hand it any menu / orders that already exist
+        db.create_shop("main", settings.shop_name, delivery_fee=settings.delivery_fee_thb,
+                       allow_cod=int(settings.allow_cod), online_pay=1, line_user_id=settings.admin_line_user_id)
+        db.adopt_legacy_rows("main")
+        if not db.menu("main", include_hidden=True):
+            seed_demo_menu(db, "main")
+            log.info("Menu was empty: loaded the demo menu (edit it in /shop)")
     line = LineClient(settings.line_channel_access_token)
     omise = OmiseClient(settings.omise_secret_key) if settings.omise_enabled else None
     if omise is None:
@@ -53,9 +61,10 @@ async def reconcile_loop(svc: FoodService, every: float = 30.0) -> None:
 def order_view(o: dict, svc: FoodService, *, for_shop: bool = False) -> dict:
     """What leaves the server: no internal ids (charge id, LINE user id) unless the shop needs them."""
     steps = STEP_TEXT[o["mode"]]
-    v = {k: o[k] for k in ("id", "created_at", "mode", "address", "table_no", "phone", "note", "items", "food_total",
+    shop = svc.db.shop(o["shop_id"]) or {}
+    v = {k: o[k] for k in ("id", "shop_id", "created_at", "mode", "address", "table_no", "phone", "note", "items", "food_total",
                            "fee", "discount", "total", "pay_method", "pay_status", "status", "points_earned")}
-    v.update(status_label=status_label(o), steps=steps, token=o["token"] if o["status"] == "awaiting_payment" else None,
+    v.update(shop_name=shop.get("name", ""), status_label=status_label(o), steps=steps, token=o["token"] if o["status"] == "awaiting_payment" else None,
              has_qr=bool(o["qr_uri"]) and o["status"] == "awaiting_payment")
     if for_shop:
         v["customer"] = o["display_name"]
@@ -63,6 +72,7 @@ def order_view(o: dict, svc: FoodService, *, for_shop: bool = False) -> dict:
 
 
 class OrderIn(BaseModel):
+    shop: str = ""
     items: list[dict] = Field(default_factory=list)
     mode: str = ""
     pay: str = ""
@@ -75,6 +85,26 @@ class OrderIn(BaseModel):
 
 class StatusIn(BaseModel):
     status: str
+
+
+class ShopPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=60)
+    tagline: str | None = Field(default=None, max_length=100)
+    line_user_id: str | None = Field(default=None, max_length=64)
+    delivery_fee: int | None = Field(default=None, ge=0, le=500)
+    allow_cod: int | None = Field(default=None, ge=0, le=1)
+    open: int | None = Field(default=None, ge=0, le=1)
+
+
+class ShopAdminPatch(ShopPatch):  # what only the platform owner may change
+    online_pay: int | None = Field(default=None, ge=0, le=1)
+    active: int | None = Field(default=None, ge=0, le=1)
+    sort: int | None = None
+
+
+class ShopNew(ShopAdminPatch):
+    id: str = Field(pattern=f"^{SHOP_ID}$")
+    name: str = Field(min_length=1, max_length=60)
 
 
 class ItemIn(BaseModel):
@@ -111,10 +141,36 @@ def create_app(service: FoodService | None = None) -> FastAPI:
     def get_svc(request: Request) -> FoodService:
         return request.app.state.svc
 
-    def require_admin(request: Request, authorization: str = Header(default="")) -> None:
-        token = request.app.state.svc.s.admin_token
-        if not token or authorization != f"Bearer {token}":
+    def admin_role(request: Request, authorization: str = Header(default="")) -> dict:
+        """Who is on the dashboard: the platform owner (shop=None, sees every shop) or a single shop."""
+        svc = request.app.state.svc
+        given = authorization.removeprefix("Bearer ").strip() if authorization.startswith("Bearer ") else ""
+        platform = svc.s.admin_token
+        if platform and given and hmac.compare_digest(given.encode(), platform.encode()):
+            return {"shop": None}
+        shop = svc.db.shop_by_token(given)
+        if shop is None or not shop["active"]:
             raise HTTPException(status_code=401, detail="unauthorized")
+        return {"shop": shop["id"]}
+
+    def require_platform(role: dict = Depends(admin_role)) -> dict:
+        if role["shop"] is not None:
+            raise HTTPException(status_code=403, detail="platform owner only")
+        return role
+
+    def target_shop(role: dict, svc: FoodService, shop: str | None) -> str:
+        """The shop an admin call acts on: a shop's own, or (platform owner) the one named in ?shop=."""
+        if role["shop"] is not None:
+            return role["shop"]
+        if not shop or svc.db.shop(shop) is None:
+            raise FoodError(400, "ระบุร้านด้วย ?shop=")
+        return shop
+
+    def own_order(role: dict, svc: FoodService, order_id: str) -> dict:
+        o = svc.db.order(order_id)
+        if o is None or (role["shop"] is not None and o["shop_id"] != role["shop"]):
+            raise HTTPException(status_code=404)  # a shop cannot even tell another shop's order exists
+        return o
 
     @app.exception_handler(FoodError)
     async def food_error(_: Request, e: FoodError):
@@ -145,9 +201,13 @@ def create_app(service: FoodService | None = None) -> FastAPI:
         return {"ok": True}
 
     # ---- customer API --------------------------------------------------
+    @app.get("/api/food/shops")
+    async def shops(svc: FoodService = Depends(get_svc)):
+        return svc.public_shops()
+
     @app.get("/api/food/menu")
-    async def menu(svc: FoodService = Depends(get_svc)):
-        return svc.public_menu()
+    async def menu(shop: str = "", svc: FoodService = Depends(get_svc)):
+        return svc.public_menu(shop)
 
     @app.get("/api/food/me")
     async def profile(who=Depends(me), svc: FoodService = Depends(get_svc)):
@@ -224,32 +284,82 @@ def create_app(service: FoodService | None = None) -> FastAPI:
             raise HTTPException(status_code=502, detail="retry later")
         return {"result": result}
 
-    # ---- shop API (Bearer ADMIN_TOKEN) ---------------------------------
-    @app.get("/admin/food/orders", dependencies=[Depends(require_admin)])
-    async def shop_orders(view: str = "active", svc: FoodService = Depends(get_svc)):
-        rows = svc.db.orders_by_status(("awaiting_payment", *ACTIVE)) if view == "active" else svc.db.recent_orders(60)
-        return {"orders": [order_view(o, svc, for_shop=True) for o in rows], "stats": svc.db.stats()}
+    # ---- dashboard API (Bearer = ADMIN_TOKEN or a shop's own password) --
+    @app.get("/admin/food/me")
+    async def admin_me(role: dict = Depends(admin_role), svc: FoodService = Depends(get_svc)):
+        shop = svc.db.shop(role["shop"]) if role["shop"] else None
+        return {"platform": role["shop"] is None, "shop": shop}
 
-    @app.post("/admin/food/orders/{order_id}/status", dependencies=[Depends(require_admin)])
-    async def shop_set_status(order_id: str, body: StatusIn, svc: FoodService = Depends(get_svc)):
+    @app.get("/admin/food/orders")
+    async def shop_orders(view: str = "active", shop: str = "", role: dict = Depends(admin_role),
+                          svc: FoodService = Depends(get_svc)):
+        sid = role["shop"] or (shop or None)  # platform owner: all shops unless ?shop=
+        rows = (svc.db.orders_by_status(("awaiting_payment", *ACTIVE), shop_id=sid) if view == "active"
+                else svc.db.recent_orders(60, shop_id=sid))
+        return {"orders": [order_view(o, svc, for_shop=True) for o in rows], "stats": svc.db.stats(sid)}
+
+    @app.post("/admin/food/orders/{order_id}/status")
+    async def shop_set_status(order_id: str, body: StatusIn, role: dict = Depends(admin_role),
+                              svc: FoodService = Depends(get_svc)):
+        own_order(role, svc, order_id)
         if body.status not in ("cooking", "delivering", "done", "cancelled"):
             raise FoodError(400, "สถานะไม่ถูกต้อง")
         return order_view(await svc.set_status(order_id, body.status), svc, for_shop=True)
 
-    @app.get("/admin/food/menu", dependencies=[Depends(require_admin)])
-    async def shop_menu(svc: FoodService = Depends(get_svc)):
-        return {"items": svc.db.menu(include_hidden=True), "extras": svc.db.extras(include_hidden=True)}
+    @app.get("/admin/food/menu")
+    async def shop_menu(shop: str = "", role: dict = Depends(admin_role), svc: FoodService = Depends(get_svc)):
+        sid = target_shop(role, svc, shop)
+        return {"shop": sid, "items": [{**i, "slug": i["id"].split(".", 1)[-1]} for i in svc.db.menu(sid, True)],
+                "extras": svc.db.extras(sid, include_hidden=True)}
 
-    @app.put("/admin/food/menu/{item_id}", dependencies=[Depends(require_admin)])
-    async def shop_upsert_item(item_id: str, body: ItemIn, svc: FoodService = Depends(get_svc)):
-        if not re.fullmatch(r"[a-z0-9_-]{1,40}", item_id):
+    @app.put("/admin/food/menu/{slug}")
+    async def shop_upsert_item(slug: str, body: ItemIn, shop: str = "", role: dict = Depends(admin_role),
+                               svc: FoodService = Depends(get_svc)):
+        sid = target_shop(role, svc, shop)
+        if not re.fullmatch(r"[a-z0-9_-]{1,40}", slug):
             raise FoodError(400, "รหัสเมนูใช้ได้เฉพาะ a-z 0-9 _ -")
+        item_id = f"{sid}.{slug}"
         patch = {k: v for k, v in body.model_dump().items() if v is not None}
         if svc.db.menu_item(item_id) is None and not (patch.get("name") and "price" in patch):
             raise FoodError(400, "เมนูใหม่ต้องมีชื่อและราคา")
         if patch.get("img_url") and not patch["img_url"].startswith("https://"):
             raise FoodError(400, "ลิงก์รูปต้องขึ้นต้นด้วย https://")
-        return svc.db.upsert_item({"id": item_id, **patch})
+        return svc.db.upsert_item({"id": item_id, "shop_id": sid, **patch})
+
+    @app.get("/admin/food/shop")
+    async def my_shop(shop: str = "", role: dict = Depends(admin_role), svc: FoodService = Depends(get_svc)):
+        return svc.db.shop(target_shop(role, svc, shop))
+
+    @app.put("/admin/food/shop")
+    async def update_my_shop(body: ShopPatch, shop: str = "", role: dict = Depends(admin_role),
+                             svc: FoodService = Depends(get_svc)):
+        return svc.db.update_shop(target_shop(role, svc, shop), body.model_dump())
+
+    # ---- platform owner only: create / manage shops ----------------------
+    @app.get("/admin/food/shops", dependencies=[Depends(require_platform)])
+    async def list_shops(svc: FoodService = Depends(get_svc)):
+        return [{**sh, "stats": svc.db.stats(sh["id"])} for sh in svc.db.shops(include_inactive=True)]
+
+    @app.post("/admin/food/shops", dependencies=[Depends(require_platform)])
+    async def create_shop(body: ShopNew, svc: FoodService = Depends(get_svc)):
+        if svc.db.shop(body.id):
+            raise FoodError(409, "รหัสร้านนี้ถูกใช้แล้ว")
+        data = body.model_dump()
+        shop, token = svc.db.create_shop(data.pop("id"), data.pop("name"), **data)
+        return {"shop": shop, "password": token, "link": shop_link(svc, shop["id"])}
+
+    @app.put("/admin/food/shops/{shop_id}", dependencies=[Depends(require_platform)])
+    async def update_shop(shop_id: str, body: ShopAdminPatch, svc: FoodService = Depends(get_svc)):
+        if svc.db.shop(shop_id) is None:
+            raise HTTPException(status_code=404)
+        return svc.db.update_shop(shop_id, body.model_dump())
+
+    @app.post("/admin/food/shops/{shop_id}/password", dependencies=[Depends(require_platform)])
+    async def reset_password(shop_id: str, svc: FoodService = Depends(get_svc)):
+        token = svc.db.reset_shop_token(shop_id)
+        if token is None:
+            raise HTTPException(status_code=404)
+        return {"password": token}
 
     # ---- LINE bot ------------------------------------------------------
     @app.post("/callback")
@@ -269,6 +379,11 @@ def create_app(service: FoodService | None = None) -> FastAPI:
 
 def app_link(svc: FoodService) -> str:
     return f"https://liff.line.me/{svc.s.liff_id}" if svc.s.liff_id else svc.s.public_base_url + "/food"
+
+
+def shop_link(svc: FoodService, shop_id: str) -> str:
+    """The link/QR a shop puts on its counter: opens straight into that shop's menu."""
+    return f"{app_link(svc)}?shop={shop_id}"
 
 
 async def handle_line_event(svc: FoodService, event: dict) -> None:

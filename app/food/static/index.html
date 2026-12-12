@@ -90,10 +90,24 @@ input,textarea{font:inherit}
 
 <div class="boot" id="boot"><div class="spin" id="bootSpin"></div><div id="bootMsg" class="muted" style="font-size:14px;line-height:1.6">กำลังเปิดเมนู…</div></div>
 
+<!-- เลือกร้าน -->
+<section class="screen" id="shops">
+  <div class="top">
+    <button class="ib" aria-label="ปิด" onclick="closeApp()" data-i="x"></button>
+    <div class="t" id="mallName">สั่งอาหาร</div>
+    <button class="ib" aria-label="ออเดอร์ของฉัน" onclick="go('orders')" data-i="receipt"></button>
+  </div>
+  <div class="scroll" style="padding:22px 20px 30px;display:flex;flex-direction:column;gap:14px">
+    <div><div class="script" style="font-size:28px">Today's kitchens</div><h1 class="serif" style="font-size:24px;line-height:1.35;margin-top:2px">วันนี้อยากกินร้านไหน</h1>
+      <p class="muted" style="font-size:13px;margin-top:6px">เลือกร้าน แล้วสั่งและติดตามออเดอร์ได้ใน LINE นี้เลย</p></div>
+    <div id="shopList" style="display:flex;flex-direction:column;gap:12px"></div>
+  </div>
+</section>
+
 <!-- หน้าเมนู -->
 <section class="screen" id="home">
   <div class="top">
-    <button class="ib" aria-label="ปิด" onclick="closeApp()" data-i="x"></button>
+    <button class="ib" id="homeBack" aria-label="ปิด" onclick="closeApp()" data-i="x"></button>
     <div class="t" id="shopName">ร้านอาหาร</div>
     <button class="ib" aria-label="ออเดอร์ของฉัน" onclick="go('orders')" data-i="receipt"></button>
   </div>
@@ -106,13 +120,14 @@ input,textarea{font:inherit}
       <div style="position:relative;width:186px;display:flex;flex-direction:column;gap:6px">
         <div class="script" style="font-size:30px">Welcome back</div>
         <h1 class="serif" style="font-size:27px;line-height:1.35">อร่อยพิถีพิถัน<br>ทุกจาน<br>ส่งถึงมือคุณ</h1>
-        <p class="muted" style="margin-top:4px;font-size:13px;line-height:1.6;width:176px">สั่งใน LINE ได้เลย ไม่ต้องโหลดแอพ จ่ายผ่านพร้อมเพย์ทันที</p>
+        <p class="muted" id="heroTag" style="margin-top:4px;font-size:13px;line-height:1.6;width:176px">สั่งใน LINE ได้เลย ไม่ต้องโหลดแอพ จ่ายผ่านพร้อมเพย์ทันที</p>
       </div>
       <div style="position:relative;margin-top:16px;display:inline-flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:6px 14px 6px 6px">
         <div id="avatar" style="width:32px;height:32px;border-radius:50%;background:var(--gold);color:var(--bg);display:flex;align-items:center;justify-content:center;font-weight:600">N</div>
         <div style="line-height:1.3"><div id="hello" style="font-size:12px;font-weight:600"></div><div class="gold" style="font-size:11px">แต้มสะสม <span id="ptsChip">0</span></div></div>
       </div>
     </div>
+    <div id="closedBanner" style="display:none;margin:4px 20px 0;padding:12px 16px;border-radius:14px;background:#5A3A1E;color:#F2C894;font-size:13px;line-height:1.5"></div>
     <div style="padding:8px 20px 0">
       <label style="display:flex;align-items:center;gap:10px;height:48px;padding:0 16px;background:var(--card);border:1px solid var(--line);border-radius:14px;color:var(--muted)">
         <span data-i="search"></span><span class="sr">ค้นหาเมนู</span>
@@ -236,6 +251,7 @@ const I={
   truck:sv('<path d="M3 7h11v9H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/>',26,1.6),
   phone:sv('<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>',26,1.6),
   receipt:sv('<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>'),
+  right:sv('<path d="M9 5l7 7-7 7"/>',20,2),
   down:sv('<path d="M6 9l6 6 6-6"/>',14,2), up:sv('<path d="M6 15l6-6 6 6"/>',14,2)
 };
 
@@ -271,7 +287,7 @@ function food(kind){
 
 
 /* ===== สถานะแอพ ===== */
-const S={menu:null,cat:'all',q:'',dish:null,spice:1,extras:{},qty:1,cart:[],mode:'delivery',pay:'pp',usePts:false,
+const S={shops:[],shopId:'',menu:null,cat:'all',q:'',dish:null,spice:1,extras:{},qty:1,cart:[],mode:'delivery',pay:'pp',usePts:false,
   me:{name:'',points:0,address:'',phone:'',last_order:null},form:{address:'',phone:'',table:'',note:''},order:null,busy:false};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -305,9 +321,10 @@ async function initLine(){
 function closeApp(){try{if(window.liff&&liff.isInClient()){liff.closeWindow();return}}catch(e){}go('home')}
 
 /* ===== นำทาง ===== */
-const R={home:renderHome,dish:renderDish,cart:renderCart,status:renderStatus,orders:renderOrders};
+const R={shops:renderShops,home:renderHome,dish:renderDish,cart:renderCart,status:renderStatus,orders:renderOrders};
 let pollT;
 function go(id){
+  if(id==='home'&&!S.menu)id='shops';   // no shop chosen yet: pick one first
   clearInterval(pollT);
   document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on',s.id===id));
   const sc=$(id).querySelector('.scroll');if(sc)sc.scrollTop=0;
@@ -316,19 +333,46 @@ function go(id){
 }
 
 /* ===== ตะกร้า (เก็บในเครื่อง) ===== */
-const saveCart=()=>localStorage.setItem('cart',JSON.stringify(S.cart));
+const cartKey=()=>'cart:'+S.shopId;
+const saveCart=()=>localStorage.setItem(cartKey(),JSON.stringify(S.cart));
 const lineUnit=l=>{const d=D(l.id);return d?d.price+l.extras.reduce((s,e)=>s+(X(e)?X(e).price:0),0):0};
 const cartSum=()=>S.cart.reduce((s,l)=>s+lineUnit(l)*l.qty,0);
 const cartCount=()=>S.cart.reduce((s,l)=>s+l.qty,0);
 function addLine(l){const k=JSON.stringify([l.id,l.spice,l.extras,l.note]);const ex=S.cart.find(c=>JSON.stringify([c.id,c.spice,c.extras,c.note])===k);ex?ex.qty=Math.min(20,ex.qty+l.qty):S.cart.push(l);saveCart()}
 function pruneCart(){S.cart=S.cart.filter(l=>{const d=D(l.id);return d&&d.available});S.cart.forEach(l=>l.extras=l.extras.filter(e=>X(e)));saveCart()}
 
+/* --- เลือกร้าน --- */
+function renderShops(){
+  $('mallName').textContent=cfg.shop||'สั่งอาหาร';
+  $('shopList').innerHTML=S.shops.length?S.shops.map(sh=>`
+    <button class="card" onclick="openShop('${esc(sh.id)}')" ${sh.dishes?'':'disabled'} style="display:flex;gap:14px;align-items:center;padding:14px;text-align:left;${sh.open?'':'opacity:.6'}">
+      ${plate({img_url:sh.img_url,kind:sh.kind,name:sh.name},72)}
+      <div style="flex:1;min-width:0;line-height:1.45">
+        <div style="display:flex;gap:8px;align-items:center"><b class="serif" style="font-size:16px">${esc(sh.name)}</b>${sh.open?'':'<span class="badge" style="background:#5A3A1E;color:#F2C894">ปิดอยู่</span>'}</div>
+        <div class="muted" style="font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(sh.tagline||'')}</div>
+        <div class="muted" style="font-size:12px;margin-top:2px">${sh.dishes} เมนู${sh.from_price!=null?' · เริ่ม '+fmt(sh.from_price):''} · ส่ง ${sh.delivery_fee?fmt(sh.delivery_fee):'ฟรี'}</div>
+      </div><span class="gold" style="flex-shrink:0">${I.right}</span></button>`).join(''):'<div class="empty">ยังไม่มีร้านที่เปิดให้สั่ง</div>';
+}
+async function openShop(id){
+  try{
+    S.menu=await api('/api/food/menu?shop='+encodeURIComponent(id));S.shopId=id;sessionStorage.shop=id;
+    try{S.cart=JSON.parse(localStorage.getItem(cartKey())||'[]')}catch(e){S.cart=[]}
+    pruneCart();S.cat='all';S.q='';S.usePts=false;
+    S.pay=S.menu.shop.promptpay?'pp':'cod';if(!S.menu.shop.cod&&!S.menu.shop.promptpay)S.pay='';
+    go('home');
+  }catch(e){toast(e.message)}
+}
+
 /* --- เมนู --- */
 const plate=(d,size)=>`<div class="plate" style="width:${size}px;height:${size}px">${d.img_url?`<img src="${esc(d.img_url)}" alt="${esc(d.name)}" loading="lazy">`:food(d.kind||'rice')}</div>`;
 function cats(){const names={main:'จานหลัก',pasta:'เส้น',salad:'สลัด',dessert:'ของหวาน',drink:'เครื่องดื่ม'};const seen=[...new Set(S.menu.items.map(i=>i.category))];return [['all','ทั้งหมด'],...seen.map(c=>[c,names[c]||c])]}
 function renderHome(){
   const first=S.menu.items.find(i=>i.available)||S.menu.items[0];
-  $('shopName').textContent=cfg.shop||'ร้านอาหาร';
+  const sh=S.menu.shop;$('shopName').textContent=sh.name||cfg.shop||'ร้านอาหาร';
+  $('heroTag').textContent=sh.tagline||'สั่งใน LINE ได้เลย ไม่ต้องโหลดแอพ';
+  $('homeBack').innerHTML=S.shops.length>1?I.back:I.x;$('homeBack').onclick=S.shops.length>1?()=>go('shops'):closeApp;
+  $('homeBack').setAttribute('aria-label',S.shops.length>1?'เลือกร้านอื่น':'ปิด');
+  const cb=$('closedBanner');cb.style.display=sh.open?'none':'block';cb.textContent=sh.name+' ปิดรับออเดอร์อยู่ตอนนี้ ดูเมนูได้แต่ยังสั่งไม่ได้';
   $('heroPlate').innerHTML=first?`<div style="border:10px solid #0A1A13;border-radius:50%">${plate(first,230)}</div>`:'';
   $('hello').textContent='คุณ'+(S.me.name||'ลูกค้า'); $('avatar').textContent=(S.me.name||'N').trim().charAt(0).toUpperCase();
   $('ptsChip').textContent=S.me.points;
@@ -351,7 +395,7 @@ function renderHomeBar(){
 }
 function renderReorder(){
   const o=S.me.last_order;
-  const ok=o&&o.items.every(i=>D(i.id)&&D(i.id).available);
+  const ok=o&&o.shop_id===S.shopId&&o.items.every(i=>D(i.id)&&D(i.id).available);
   $('reorder').innerHTML=ok?`<div style="margin:18px 20px 0;display:flex;align-items:center;gap:12px;padding:14px 16px;border:1px dashed var(--line2);border-radius:16px">
     <span class="gold">${I.history}</span>
     <div style="flex:1;line-height:1.4;min-width:0"><div style="font-size:13px;font-weight:600">สั่งซ้ำรายการล่าสุด</div><div class="muted" style="font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(o.items.map(i=>i.name+' ×'+i.qty).join(', '))}</div></div>
@@ -406,7 +450,7 @@ function renderCart(){
   $('ptsChk').className='chk'+(S.usePts?' on':'');$('ptsChk').style.color='var(--bg)';$('ptsChk').innerHTML=S.usePts?I.check:'';
   const row=(a,b,c='')=>`<div style="display:flex;justify-content:space-between"><span class="muted">${a}</span><span class="${c}">${b}</span></div>`;
   $('sum').innerHTML=row('ค่าอาหาร',fmt(q.food))+row('ค่าจัดส่ง',q.fee?fmt(q.fee):'ฟรี')+(q.disc?row('ส่วนลดจากแต้ม','−'+fmt(q.disc),'gold'):'')+`<div style="height:1px;background:var(--line);margin:4px 0"></div><div style="display:flex;justify-content:space-between;font-size:17px;font-weight:600"><span>ยอดรวม</span><span>${fmt(q.total)}</span></div>`;
-  $('payBtn').disabled=!S.cart.length||S.busy;$('payBtn').textContent=!S.cart.length?'เลือกเมนูก่อนนะ':S.busy?'กำลังส่งออเดอร์…':`ยืนยันและชำระ · ${fmt(q.total)}`;
+  $('payBtn').disabled=!S.cart.length||S.busy||!sh.open||!S.pay;$('payBtn').textContent=!S.cart.length?'เลือกเมนูก่อนนะ':!sh.open?'ร้านปิดรับออเดอร์อยู่':S.busy?'กำลังส่งออเดอร์…':`ยืนยันและชำระ · ${fmt(q.total)}`;
 }
 function saveForm(){const g=id=>$(id)?$(id).value:null;const a=g('fAddr'),p=g('fPhone'),t=g('fTable'),n=g('fNote');
   if(a!==null)S.form.address=a;if(p!==null)S.form.phone=p;if(t!==null)S.form.table=t;if(n!==null)S.form.note=n}
@@ -415,7 +459,7 @@ async function checkout(){
   const q=quote();
   S.busy=true;renderCart();
   try{
-    const o=await api('/api/food/orders',{method:'POST',body:JSON.stringify({items:S.cart.map(l=>({id:l.id,qty:l.qty,spice:l.spice,extras:l.extras,note:l.note})),
+    const o=await api('/api/food/orders',{method:'POST',body:JSON.stringify({shop:S.shopId,items:S.cart.map(l=>({id:l.id,qty:l.qty,spice:l.spice,extras:l.extras,note:l.note})),
       mode:S.mode,pay:S.pay,address:S.form.address,phone:S.form.phone,table:S.form.table,note:S.form.note,use_points:q.disc>0})});
     S.cart=[];saveCart();S.usePts=false;S.order=o;S.busy=false;
     S.me.address=S.form.address;S.me.phone=S.form.phone;
@@ -430,7 +474,7 @@ async function refreshOrder(){
 }
 function renderStatus(){
   const o=S.order;if(!o){go('home');return}
-  $('sNo').textContent='ออเดอร์ #'+o.id;
+  $('sNo').textContent=(o.shop_name?o.shop_name+' · ':'')+'#'+o.id;
   const idx={new:0,cooking:1,delivering:2,done:3}[o.status];
   let h='';
   if(o.status==='awaiting_payment'){
@@ -466,7 +510,7 @@ async function renderOrders(){
   try{
     const list=await api('/api/food/orders');
     $('ordersBody').innerHTML=list.length?list.map(o=>`<button class="card" onclick="openOrder('${esc(o.id)}')" style="padding:14px 16px;text-align:left;display:flex;flex-direction:column;gap:6px">
-      <div style="display:flex;justify-content:space-between"><b>#${esc(o.id)}</b><span class="gold" style="font-weight:600">${fmt(o.total)}</span></div>
+      <div style="display:flex;justify-content:space-between"><b>${esc(o.shop_name||'')} #${esc(o.id)}</b><span class="gold" style="font-weight:600">${fmt(o.total)}</span></div>
       <div class="muted" style="font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(o.items.map(i=>i.name+' ×'+i.qty).join(', '))}</div>
       <div style="display:flex;justify-content:space-between;font-size:12px"><span class="badge">${esc(o.status_label)}</span><span class="muted">${new Date(o.created_at).toLocaleString('th-TH',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}</span></div></button>`).join('')
       :'<div class="muted" style="text-align:center;padding:30px">ยังไม่มีออเดอร์</div>';
@@ -477,19 +521,26 @@ function openOrder(id){S.order=(window._orders||[]).find(o=>o.id===id);go('statu
 
 /* ===== เริ่มต้น ===== */
 async function refreshMe(){try{S.me={...S.me,...await api('/api/food/me')};if($('home').classList.contains('on'))renderHome()}catch(e){}}
+function wantedShop(){
+  const q=new URLSearchParams(location.search);let id=q.get('shop');
+  if(!id){const st=q.get('liff.state');if(st)id=new URLSearchParams(st.replace(/^[^?]*\?/,'')).get('shop')}  // LIFF keeps the original ?shop= here during login
+  return id||sessionStorage.shop||'';
+}
 async function boot(){
   document.querySelectorAll('[data-i]').forEach(e=>e.innerHTML=I[e.dataset.i]);
   try{
     await initLine();
-    const [menu,me]=await Promise.all([api('/api/food/menu'),api('/api/food/me')]);
-    S.menu=menu;S.me=me;
-    try{S.cart=JSON.parse(localStorage.cart||'[]')}catch(e){S.cart=[]}
-    pruneCart();
-    S.form.address=me.address||'';S.form.phone=me.phone||'';
-    if(!menu.shop.promptpay)S.pay='cod';
-    $('boot').style.display='none';
+    const [shops,me]=await Promise.all([api('/api/food/shops'),api('/api/food/me')]);
+    S.shops=shops;S.me=me;S.form.address=me.address||'';S.form.phone=me.phone||'';
     const act=me.active_order;
-    if(act){S.order=act;go('status')}else go('home');
+    const want=wantedShop(),ids=shops.map(x=>x.id);
+    let pick=ids.includes(want)?want:shops.length===1?shops[0].id:'';
+    if(!pick&&act&&ids.includes(act.shop_id))pick=act.shop_id;
+    if(pick){S.menu=await api('/api/food/menu?shop='+encodeURIComponent(pick));S.shopId=pick;sessionStorage.shop=pick;
+      try{S.cart=JSON.parse(localStorage.getItem(cartKey())||'[]')}catch(e){S.cart=[]}
+      pruneCart();S.pay=S.menu.shop.promptpay?'pp':'cod'}
+    $('boot').style.display='none';
+    if(act){S.order=act;go('status')}else go(pick?'home':'shops');
   }catch(e){bootError(e.message)}
 }
 boot();

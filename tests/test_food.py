@@ -60,7 +60,8 @@ def env():
     s = settings(omise_secret_key="skey_test_x", public_base_url="https://shop.example.com", food_dev=True,
                  admin_line_user_id="UADMIN", shop_name="ร้านทดสอบ", liff_id="1234-abcd")
     db = FoodDB(":memory:")
-    seed_demo_menu(db)
+    db.create_shop("main", "ร้านทดสอบ", delivery_fee=30, allow_cod=1, online_pay=1)
+    seed_demo_menu(db, "main")
     line = LineClient("tok", http=httpx2.AsyncClient(transport=httpx2.MockTransport(line_transport)))
     omise = OmiseClient(s.omise_secret_key, http=httpx2.AsyncClient(transport=httpx2.MockTransport(fake)))
     svc = FoodService(s, db, line, omise)
@@ -72,8 +73,8 @@ ADMIN = {"Authorization": "Bearer admin"}
 
 
 def order_body(**kw):
-    body = {"items": [{"id": "rice", "qty": 1, "spice": 1, "extras": ["egg"]},
-                      {"id": "pasta", "qty": 2, "spice": 2}],
+    body = {"items": [{"id": "main.rice", "qty": 1, "spice": 1, "extras": ["main.egg"]},
+                      {"id": "main.pasta", "qty": 2, "spice": 2}],
             "mode": "pickup", "pay": "cod"}
     body.update(kw)
     return body
@@ -86,7 +87,7 @@ def texts(sent, to=None):
 def test_menu_is_public(env):
     client, *_ = env
     m = client.get("/api/food/menu").json()
-    assert [i["id"] for i in m["items"]] == ["rice", "pasta", "salad", "stew"]
+    assert [i["id"] for i in m["items"]] == ["main.rice", "main.pasta", "main.salad", "main.stew"]
     assert m["shop"]["delivery_fee"] == 30 and m["shop"]["promptpay"] is True
 
 
@@ -109,16 +110,16 @@ def test_server_computes_prices_ignoring_client(env):
     assert o["status"] == "new" and o["pay_status"] == "cod"
     assert "U1" not in json.dumps(o)  # internal ids stay on the server
     assert any("ออเดอร์ใหม่ #" + o["id"] in t for t in texts(sent, "UADMIN"))
-    assert any("ร้านได้รับออเดอร์" in t for t in texts(sent, "U1"))
+    assert any("ได้รับออเดอร์" in t for t in texts(sent, "U1"))
 
 
 @pytest.mark.parametrize("patch,msg", [
     ({"items": []}, "ว่างเปล่า"),
     ({"items": [{"id": "nope", "qty": 1}]}, "ไม่มีในร้าน"),
-    ({"items": [{"id": "rice", "qty": 0}]}, "จำนวน"),
-    ({"items": [{"id": "rice", "qty": 99}]}, "จำนวน"),
-    ({"items": [{"id": "rice", "qty": 1, "spice": 9}]}, "ความเผ็ด"),
-    ({"items": [{"id": "rice", "qty": 1, "extras": ["nope"]}]}, "ท็อปปิ้ง"),
+    ({"items": [{"id": "main.rice", "qty": 0}]}, "จำนวน"),
+    ({"items": [{"id": "main.rice", "qty": 99}]}, "จำนวน"),
+    ({"items": [{"id": "main.rice", "qty": 1, "spice": 9}]}, "ความเผ็ด"),
+    ({"items": [{"id": "main.rice", "qty": 1, "extras": ["nope"]}]}, "ท็อปปิ้ง"),
     ({"mode": "teleport"}, "วิธีรับอาหาร"),
     ({"pay": "bitcoin"}, "วิธีชำระ"),
     ({"mode": "delivery"}, "ที่อยู่"),
@@ -133,10 +134,10 @@ def test_validation(env, patch, msg):
 
 def test_sold_out_item_is_refused(env):
     client, *_ = env
-    assert client.put("/admin/food/menu/pasta", json={"available": 0}, headers=ADMIN).status_code == 200
+    assert client.put("/admin/food/menu/pasta?shop=main", json={"available": 0}, headers=ADMIN).status_code == 200
     r = client.post("/api/food/orders", json=order_body(), headers=U1)
     assert r.status_code == 409 and "หมด" in r.json()["error"]
-    assert "pasta" not in [i["id"] for i in client.get("/api/food/menu").json()["items"] if i["available"]]
+    assert "main.pasta" not in [i["id"] for i in client.get("/api/food/menu").json()["items"] if i["available"]]
 
 
 def test_promptpay_flow(env):
@@ -247,12 +248,12 @@ def test_shop_api_needs_admin_token(env):
 
 def test_shop_menu_editing(env):
     client, *_ = env
-    r = client.put("/admin/food/menu/tea", json={"name": "ชาเย็น", "price": 45, "category": "drink"}, headers=ADMIN)
+    r = client.put("/admin/food/menu/tea?shop=main", json={"name": "ชาเย็น", "price": 45, "category": "drink"}, headers=ADMIN)
     assert r.status_code == 200 and r.json()["price"] == 45
-    assert client.put("/admin/food/menu/BAD ID", json={"name": "x", "price": 1}, headers=ADMIN).status_code in (400, 404)
-    assert client.put("/admin/food/menu/new1", json={"price": 5}, headers=ADMIN).status_code == 400
-    assert client.put("/admin/food/menu/rice", json={"img_url": "http://x/y.jpg"}, headers=ADMIN).status_code == 400
-    client.put("/admin/food/menu/tea", json={"active": 0}, headers=ADMIN)
+    assert client.put("/admin/food/menu/BAD ID?shop=main", json={"name": "x", "price": 1}, headers=ADMIN).status_code in (400, 404)
+    assert client.put("/admin/food/menu/new1?shop=main", json={"price": 5}, headers=ADMIN).status_code == 400
+    assert client.put("/admin/food/menu/rice?shop=main", json={"img_url": "http://x/y.jpg"}, headers=ADMIN).status_code == 400
+    client.put("/admin/food/menu/tea?shop=main", json={"active": 0}, headers=ADMIN)
     assert "tea" not in [i["id"] for i in client.get("/api/food/menu").json()["items"]]
 
 
@@ -293,3 +294,151 @@ def test_line_outage_does_not_fail_the_order(env):
     svc.line = LineClient("tok", http=httpx2.AsyncClient(transport=httpx2.MockTransport(boom)))
     r = client.post("/api/food/orders", json=order_body(), headers=U1)
     assert r.status_code == 200 and r.json()["status"] == "new"
+
+
+# ---- many shops in one deployment ---------------------------------------
+def make_shop(client, sid, name, **kw):
+    r = client.post("/admin/food/shops", json={"id": sid, "name": name, **kw}, headers=ADMIN)
+    assert r.status_code == 200, r.text
+    password = r.json()["password"]
+    h = {"Authorization": f"Bearer {password}"}
+    assert client.put(f"/admin/food/menu/soup", json={"name": f"ซุป {name}", "price": 60}, headers=h).status_code == 200
+    return password, h
+
+
+def test_shop_list_and_menus_are_separate(env):
+    client, svc, fake, sent = env
+    make_shop(client, "noodle", "ก๋วยเตี๋ยว", tagline="อร่อยทุกชาม")
+    shops = client.get("/api/food/shops").json()
+    assert [x["id"] for x in shops] == ["main", "noodle"]
+    assert shops[1]["tagline"] == "อร่อยทุกชาม" and shops[1]["from_price"] == 60
+    assert [i["id"] for i in client.get("/api/food/menu?shop=noodle").json()["items"]] == ["noodle.soup"]
+    assert len(client.get("/api/food/menu?shop=main").json()["items"]) == 4
+    assert client.get("/api/food/menu?shop=ghost").status_code == 404
+    assert client.get("/api/food/menu").status_code == 400  # two shops: customer must pick one
+
+
+def test_single_shop_needs_no_shop_param(env):
+    client, *_ = env
+    assert client.get("/api/food/menu").status_code == 200
+
+
+def test_cart_cannot_mix_shops_or_borrow_another_shops_menu(env):
+    client, svc, fake, sent = env
+    make_shop(client, "noodle", "ก๋วยเตี๋ยว")
+    body = order_body(shop="noodle", items=[{"id": "main.rice", "qty": 1}])
+    assert client.post("/api/food/orders", json=body, headers=U1).status_code == 400
+    ok = order_body(shop="noodle", items=[{"id": "noodle.soup", "qty": 2}])
+    r = client.post("/api/food/orders", json=ok, headers=U1)
+    assert r.status_code == 200 and r.json()["total"] == 120 and r.json()["shop_name"] == "ก๋วยเตี๋ยว"
+
+
+def test_each_shop_has_its_own_fee_cod_and_online_payment(env):
+    client, svc, fake, sent = env
+    make_shop(client, "noodle", "ก๋วยเตี๋ยว", delivery_fee=10, allow_cod=0)
+    deliver = dict(mode="delivery", address="99/1 ถนนสุขุมวิท", phone="0812345678",
+                   items=[{"id": "noodle.soup", "qty": 1}], shop="noodle")
+    assert client.post("/api/food/orders", json={**deliver, "pay": "cod"}, headers=U1).status_code == 400  # no cash
+    assert client.post("/api/food/orders", json={**deliver, "pay": "pp"}, headers=U1).status_code == 400  # online_pay off
+    client.put("/admin/food/shops/noodle", json={"online_pay": 1}, headers=ADMIN)
+    r = client.post("/api/food/orders", json={**deliver, "pay": "pp"}, headers=U1)
+    assert r.status_code == 200 and r.json()["fee"] == 10 and r.json()["total"] == 70
+
+
+def test_a_shop_only_sees_and_controls_its_own_orders(env):
+    client, svc, fake, sent = env
+    _, noodle = make_shop(client, "noodle", "ก๋วยเตี๋ยว")
+    a = client.post("/api/food/orders", json=order_body(shop="main"), headers=U1).json()
+    b = client.post("/api/food/orders", json=order_body(shop="noodle", items=[{"id": "noodle.soup", "qty": 1}]),
+                    headers=U1).json()
+    mine = client.get("/admin/food/orders", headers=noodle).json()
+    assert [o["id"] for o in mine["orders"]] == [b["id"]] and mine["stats"]["orders_today"] == 1
+    assert client.post(f"/admin/food/orders/{a['id']}/status", json={"status": "cooking"}, headers=noodle).status_code == 404
+    assert client.post(f"/admin/food/orders/{b['id']}/status", json={"status": "cooking"}, headers=noodle).status_code == 200
+    everything = client.get("/admin/food/orders", headers=ADMIN).json()["orders"]  # the platform owner sees all
+    assert {o["id"] for o in everything} == {a["id"], b["id"]}
+    assert svc.db.order(a["id"])["status"] == "new"
+
+
+def test_shop_cannot_edit_another_shops_menu_or_platform_settings(env):
+    client, *_ = env
+    _, noodle = make_shop(client, "noodle", "ก๋วยเตี๋ยว")
+    client.put("/admin/food/menu/soup", json={"price": 99}, headers=noodle)
+    assert client.get("/api/food/menu?shop=main").json()["items"][0]["price"] == 159  # main untouched
+    # ?shop= is ignored for a shop login: this edits noodle's own (new, nameless) item, never main's rice
+    assert client.put("/admin/food/menu/rice?shop=main", json={"price": 1}, headers=noodle).status_code == 400
+    assert client.get("/api/food/menu?shop=main").json()["items"][0]["price"] == 159
+    assert client.get("/admin/food/shops", headers=noodle).status_code == 403
+    assert client.post("/admin/food/shops", json={"id": "zz", "name": "x"}, headers=noodle).status_code == 403
+    assert client.put("/admin/food/shops/main", json={"active": 0}, headers=noodle).status_code == 403
+    # ... but it can open/close itself
+    assert client.put("/admin/food/shop", json={"open": 0}, headers=noodle).json()["open"] == 0
+
+
+def test_closed_shop_refuses_orders_and_hidden_shop_disappears(env):
+    client, *_ = env
+    _, noodle = make_shop(client, "noodle", "ก๋วยเตี๋ยว")
+    client.put("/admin/food/shop", json={"open": 0}, headers=noodle)
+    body = order_body(shop="noodle", items=[{"id": "noodle.soup", "qty": 1}])
+    r = client.post("/api/food/orders", json=body, headers=U1)
+    assert r.status_code == 409 and "ปิด" in r.json()["error"]
+    client.put("/admin/food/shops/noodle", json={"active": 0}, headers=ADMIN)
+    assert [x["id"] for x in client.get("/api/food/shops").json()] == ["main"]
+    assert client.get("/admin/food/orders", headers=noodle).status_code == 401  # a disabled shop cannot log in
+
+
+def test_shop_password_is_shown_once_and_can_be_reset(env):
+    client, svc, *_ = env
+    password, h = make_shop(client, "noodle", "ก๋วยเตี๋ยว")
+    assert password not in json.dumps(client.get("/admin/food/shops", headers=ADMIN).json())
+    new = client.post("/admin/food/shops/noodle/password", headers=ADMIN).json()["password"]
+    assert client.get("/admin/food/orders", headers=h).status_code == 401
+    assert client.get("/admin/food/orders", headers={"Authorization": f"Bearer {new}"}).status_code == 200
+    assert client.post("/admin/food/shops", json={"id": "noodle", "name": "ซ้ำ"}, headers=ADMIN).status_code == 409
+    assert client.post("/admin/food/shops", json={"id": "Bad Id", "name": "x"}, headers=ADMIN).status_code == 422
+
+
+def test_new_order_goes_to_that_shops_owner_on_line(env):
+    client, svc, fake, sent = env
+    make_shop(client, "noodle", "ก๋วยเตี๋ยว", line_user_id="UNOODLE")
+    r = client.post("/api/food/orders", json=order_body(shop="noodle", items=[{"id": "noodle.soup", "qty": 1}]),
+                    headers=U1).json()
+    assert any("ก๋วยเตี๋ยว" in t and "ออเดอร์ใหม่ #" + r["id"] in t for t in texts(sent, "UNOODLE"))
+    assert not texts(sent, "UADMIN")  # the platform owner is not spammed with every shop's tickets
+    client.post("/api/food/orders", json=order_body(shop="main"), headers=U1)  # main has no owner id of its own -> admin
+    assert texts(sent, "UADMIN")
+
+
+def test_upgrading_a_one_shop_database_keeps_menu_and_orders(tmp_path):
+    import sqlite3
+    path = str(tmp_path / "old.db")
+    old = FoodDB(":memory:")  # build the old layout by hand: tables without shop_id
+    conn = sqlite3.connect(path)
+    conn.executescript("""
+        CREATE TABLE menu_items (id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+            price INTEGER NOT NULL, category TEXT NOT NULL DEFAULT 'main', kind TEXT NOT NULL DEFAULT 'rice',
+            img_url TEXT NOT NULL DEFAULT '', tag TEXT NOT NULL DEFAULT '', prep_min INTEGER NOT NULL DEFAULT 15,
+            available INTEGER NOT NULL DEFAULT 1, active INTEGER NOT NULL DEFAULT 1, sort INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE extras (id TEXT PRIMARY KEY, label TEXT NOT NULL, price INTEGER NOT NULL,
+            available INTEGER NOT NULL DEFAULT 1, sort INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE orders (id TEXT PRIMARY KEY, line_user_id TEXT NOT NULL, display_name TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL, updated_at TEXT NOT NULL, mode TEXT NOT NULL, address TEXT NOT NULL DEFAULT '',
+            table_no TEXT NOT NULL DEFAULT '', phone TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
+            items TEXT NOT NULL, food_total INTEGER NOT NULL, fee INTEGER NOT NULL, points_used INTEGER NOT NULL DEFAULT 0,
+            discount INTEGER NOT NULL DEFAULT 0, total INTEGER NOT NULL, pay_method TEXT NOT NULL, pay_status TEXT NOT NULL,
+            status TEXT NOT NULL, charge_id TEXT, token TEXT UNIQUE, qr_uri TEXT, points_earned INTEGER NOT NULL DEFAULT 0);
+        INSERT INTO menu_items (id,name,price) VALUES ('rice','ข้าวเดิม',100);
+        INSERT INTO extras (id,label,price) VALUES ('egg','ไข่',10);
+        INSERT INTO orders VALUES ('A1000','U9','x','2026-01-01T00:00:00+00:00','2026-01-01T00:00:00+00:00','pickup','','','','',
+            '[]',100,0,0,0,100,'cod','cod','done',NULL,'tok',NULL,10);
+    """)
+    conn.commit(); conn.close()
+    from app.food.main import build_service
+    svc = build_service(settings(db_path=path, shop_name="ร้านเดิม", admin_line_user_id="UADMIN"))
+    assert [x["id"] for x in svc.db.shops()] == ["main"]
+    assert [i["id"] for i in svc.db.menu("main")] == ["main.rice"]
+    assert [e["id"] for e in svc.db.extras("main")] == ["main.egg"]
+    assert svc.db.order("A1000")["shop_id"] == "main"
+    assert svc.db.shop("main")["name"] == "ร้านเดิม" and svc.db.shop("main")["line_user_id"] == "UADMIN"
+    build_service(settings(db_path=path))  # starting again must not duplicate or re-prefix anything
+    assert [i["id"] for i in FoodDB(path).menu("main")] == ["main.rice"]
