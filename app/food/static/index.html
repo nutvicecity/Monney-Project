@@ -83,6 +83,52 @@ input,textarea{font:inherit}
 .boot{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:32px;z-index:20;background:var(--bg)}
 .spin{width:30px;height:30px;border-radius:50%;border:3px solid var(--line2);border-top-color:var(--gold);animation:sp 1s linear infinite}
 @keyframes sp{to{transform:rotate(360deg)}}
+
+/* ===== ธีมกระจกโปร่งลอย (glass) ===== */
+:root{--bg:#0E2A24;--card:rgba(255,255,255,.075);--line:rgba(255,255,255,.14);--line2:rgba(255,255,255,.26);--cream:#F3F7F1;--muted:#B4C6BC;--gold:#B6F25C;--deep:transparent;--glow:rgba(182,242,92,.35)}
+html,body{background:#06150F}
+.app{background:#0B2620}
+.app::before{content:'';position:absolute;inset:-10%;z-index:0;pointer-events:none;
+ background:radial-gradient(40% 32% at 85% 8%,rgba(120,200,90,.34),transparent 70%),radial-gradient(45% 36% at 8% 38%,rgba(30,120,100,.45),transparent 70%),
+ radial-gradient(40% 30% at 90% 75%,rgba(110,70,170,.30),transparent 70%),radial-gradient(60% 40% at 30% 100%,rgba(182,242,92,.12),transparent 70%),
+ linear-gradient(160deg,#10372E,#0A211B 55%,#0D2A22)}
+.app::after{content:'';position:absolute;right:-60px;top:-50px;width:240px;height:240px;z-index:0;pointer-events:none;opacity:.5;
+ background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M10 90C10 40 40 10 90 10 90 60 60 90 10 90Z' fill='%2359B04A'/%3E%3Cpath d='M10 90L70 30' stroke='%23B6F25C' stroke-width='2' fill='none'/%3E%3C/svg%3E") no-repeat;filter:blur(2px)}
+.screen,.boot{z-index:1}
+.boot{background:#0B2620}
+.top{background:rgba(255,255,255,.05);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-bottom:1px solid var(--line)}
+.ib{background:rgba(255,255,255,.08);border:1px solid var(--line);backdrop-filter:blur(12px)}
+.serif{font-family:'IBM Plex Sans Thai',system-ui,sans-serif;font-weight:700;letter-spacing:-.01em}
+.script{font-family:'IBM Plex Sans Thai',system-ui,sans-serif!important;font-size:12px!important;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--gold);line-height:1.4!important}
+.card,.opt,.seg,.field,.qty,.chat{background:var(--card);border:1px solid var(--line);backdrop-filter:blur(20px) saturate(140%);-webkit-backdrop-filter:blur(20px) saturate(140%);
+ box-shadow:0 10px 30px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.22),inset 0 -1px 0 rgba(255,255,255,.04)}
+.card{border-radius:24px}
+.dcard{transition:transform .25s,box-shadow .25s,border-color .25s}
+.dcard:hover{transform:translateY(-4px) perspective(600px) rotateX(2deg);border-color:var(--line2);box-shadow:0 18px 40px rgba(0,0,0,.4),0 0 0 1px rgba(182,242,92,.25),inset 0 1px 0 rgba(255,255,255,.3)}
+.opt.on{background:rgba(182,242,92,.12);border-color:rgba(182,242,92,.6);box-shadow:0 0 22px rgba(182,242,92,.18),inset 0 1px 0 rgba(255,255,255,.25)}
+.pill{background:rgba(255,255,255,.07);border:1px solid var(--line);backdrop-filter:blur(14px);box-shadow:inset 0 1px 0 rgba(255,255,255,.18)}
+.pill.on,.seg button.on{background:linear-gradient(180deg,#CBFA85,#9EDD42);color:#0B2620;border-color:transparent;box-shadow:0 6px 18px var(--glow),inset 0 1px 0 rgba(255,255,255,.7)}
+.btn{background:linear-gradient(180deg,#CBFA85,#9EDD42);color:#0B2620;box-shadow:0 10px 28px var(--glow),inset 0 1px 0 rgba(255,255,255,.75),inset 0 -2px 0 rgba(0,0,0,.08);position:relative;overflow:hidden}
+.btn::after{content:'';position:absolute;left:0;right:0;top:0;height:45%;background:linear-gradient(180deg,rgba(255,255,255,.35),transparent);pointer-events:none}
+.btn.ghost{background:rgba(255,255,255,.08);color:var(--cream);box-shadow:inset 0 1px 0 rgba(255,255,255,.2);backdrop-filter:blur(14px)}
+.btn.ghost::after{display:none}
+.plus{background:linear-gradient(180deg,#CBFA85,#9EDD42);box-shadow:0 4px 12px var(--glow)}
+.bar{background:linear-gradient(0deg,rgba(8,30,24,.82),rgba(8,30,24,.35));backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-top:1px solid var(--line)}
+.plate{position:relative;box-shadow:0 22px 40px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.12)}
+.plate::after{content:'';position:absolute;inset:0;border-radius:50%;background:linear-gradient(135deg,rgba(255,255,255,.3),transparent 42%,rgba(0,0,0,.18));pointer-events:none}
+#heroPlate>div,#dishPlate>div{animation:float 6s ease-in-out infinite;filter:drop-shadow(0 26px 30px rgba(0,0,0,.5));background:rgba(255,255,255,.06)!important;border-color:rgba(255,255,255,.16)!important;backdrop-filter:blur(8px)}
+@keyframes float{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(-9px) rotate(1.5deg)}}
+.badge{background:rgba(182,242,92,.16);color:#D8F9A8;border:1px solid rgba(182,242,92,.3);backdrop-filter:blur(8px)}
+.dot.cur{background:#0B2620;box-shadow:0 0 14px var(--glow)}
+.dot.done{box-shadow:0 0 12px var(--glow)}
+.chk.on{box-shadow:0 0 12px var(--glow)}
+.field:focus{border-color:var(--gold);box-shadow:0 0 0 3px rgba(182,242,92,.18)}
+.toast{background:rgba(255,255,255,.92);backdrop-filter:blur(10px)}
+.chip{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 14px;border-radius:999px;background:rgba(255,255,255,.07);border:1px solid var(--line);font-size:12px;backdrop-filter:blur(14px);box-shadow:inset 0 1px 0 rgba(255,255,255,.18)}
+[style*="border-radius:28px 28px 0 0"]{background:linear-gradient(180deg,rgba(255,255,255,.10),rgba(255,255,255,.04))!important;backdrop-filter:blur(26px) saturate(150%);-webkit-backdrop-filter:blur(26px) saturate(150%);border-top:1px solid rgba(255,255,255,.28);box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 -20px 50px rgba(0,0,0,.25)}
+[style*="min-height:300px"]{overflow:visible!important}
+[style*="background:#E9F5EC"]{background:rgba(182,242,92,.12)!important;color:var(--cream)!important;border:1px solid rgba(182,242,92,.35);backdrop-filter:blur(16px)}
+[style*="background:#E9F5EC"] span{color:var(--gold)!important}
 </style>
 </head>
 <body>
@@ -118,8 +164,8 @@ input,textarea{font:inherit}
       <span aria-hidden="true" style="position:absolute;right:172px;top:270px;width:6px;height:6px;border-radius:50%;background:#D9B36C"></span>
       <span aria-hidden="true" style="position:absolute;right:22px;top:16px;width:7px;height:7px;border-radius:50%;background:#D9B36C"></span>
       <div style="position:relative;width:186px;display:flex;flex-direction:column;gap:6px">
-        <div class="script" style="font-size:30px">Welcome back</div>
-        <h1 class="serif" style="font-size:27px;line-height:1.35">อร่อยพิถีพิถัน<br>ทุกจาน<br>ส่งถึงมือคุณ</h1>
+        <div class="script" style="font-size:30px">Today · สั่งได้เลย</div>
+        <h1 class="serif" style="font-size:27px;line-height:1.35">อร่อยพิถีพิถัน<br>ทุกจาน<br><span class="gold">ส่งถึงมือคุณ</span></h1>
         <p class="muted" id="heroTag" style="margin-top:4px;font-size:13px;line-height:1.6;width:176px">สั่งใน LINE ได้เลย ไม่ต้องโหลดแอพ จ่ายผ่านพร้อมเพย์ทันที</p>
       </div>
       <div style="position:relative;margin-top:16px;display:inline-flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:6px 14px 6px 6px">
