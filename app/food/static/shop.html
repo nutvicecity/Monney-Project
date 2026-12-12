@@ -121,7 +121,9 @@ async function loadSettings(){
       ${f('sName','ชื่อร้าน',sh.name)}${f('sTag','คำโปรย',sh.tagline)}${f('sFee','ค่าส่ง (บาท)',sh.delivery_fee,'number')}
       ${f('sLine','LINE userId ที่รับแจ้งออเดอร์ใหม่ (พิมพ์ “ไอดีฉัน” ในแชทร้านเพื่อดู)',sh.line_user_id)}
       <label class="row" style="justify-content:flex-start"><input id="sCod" type="checkbox" ${sh.allow_cod?'checked':''}> รับเงินสดปลายทาง</label>
-      <button class="btn" onclick="putShop({name:$('sName').value.trim(),tagline:$('sTag').value.trim(),delivery_fee:+$('sFee').value,line_user_id:$('sLine').value.trim(),allow_cod:$('sCod').checked?1:0})">บันทึก</button></div>`;
+      <label class="row" style="justify-content:flex-start;align-items:flex-start"><input id="sListed" type="checkbox" ${sh.listed?'checked':''}> <span>แสดงร้านในหน้ารวมร้าน<br><span class="muted">ถ้าปิด ลูกค้าจะเข้าได้เฉพาะจากลิงก์/QR ของร้านนี้ และไม่เห็นร้านอื่นเลย</span></span></label>
+      <div class="muted">ลิงก์ร้าน: <span style="user-select:all;color:var(--gold)">${esc(location.origin)}/food?shop=${esc(sh.id)}</span></div>
+      <button class="btn" onclick="putShop({name:$('sName').value.trim(),tagline:$('sTag').value.trim(),delivery_fee:+$('sFee').value,line_user_id:$('sLine').value.trim(),allow_cod:$('sCod').checked?1:0,listed:$('sListed').checked?1:0})">บันทึก</button></div>`;
     $('err').textContent='';
   }catch(e){$('err').textContent=e.message}
 }

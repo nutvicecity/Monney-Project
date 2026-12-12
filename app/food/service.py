@@ -117,7 +117,7 @@ class FoodService:
 
     def public_shops(self) -> list[dict]:
         out = []
-        for sh in self.db.shops():
+        for sh in self.db.shops(listed_only=True):
             items = [i for i in self.db.menu(sh["id"]) if i["available"]]
             first = items[0] if items else None
             out.append({"id": sh["id"], "name": sh["name"], "tagline": sh["tagline"], "open": bool(sh["open"]),

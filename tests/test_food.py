@@ -318,6 +318,16 @@ def test_shop_list_and_menus_are_separate(env):
     assert client.get("/api/food/menu").status_code == 400  # two shops: customer must pick one
 
 
+def test_unlisted_shop_is_reachable_only_by_its_own_link(env):
+    client, *_ = env
+    _, noodle = make_shop(client, "noodle", "ก๋วยเตี๋ยว")
+    assert client.put("/admin/food/shop", json={"listed": 0}, headers=noodle).json()["listed"] == 0
+    assert [x["id"] for x in client.get("/api/food/shops").json()] == ["main"]
+    assert client.get("/api/food/menu?shop=noodle").status_code == 200
+    body = order_body(shop="noodle", items=[{"id": "noodle.soup", "qty": 1}])
+    assert client.post("/api/food/orders", json=body, headers=U1).status_code == 200
+
+
 def test_single_shop_needs_no_shop_param(env):
     client, *_ = env
     assert client.get("/api/food/menu").status_code == 200

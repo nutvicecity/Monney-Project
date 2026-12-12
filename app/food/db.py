@@ -74,6 +74,7 @@ CREATE TABLE IF NOT EXISTS shops (
     delivery_fee  INTEGER NOT NULL DEFAULT 30,
     allow_cod     INTEGER NOT NULL DEFAULT 1,
     online_pay    INTEGER NOT NULL DEFAULT 0,     -- PromptPay checkout through the platform's Omise account
+    listed        INTEGER NOT NULL DEFAULT 1,     -- 0 = not in the shop list; reachable only by its own link
     open          INTEGER NOT NULL DEFAULT 1,     -- the shop flips this itself (closed = cannot order)
     active        INTEGER NOT NULL DEFAULT 1,     -- platform switch: 0 = hidden from customers
     sort          INTEGER NOT NULL DEFAULT 0,
@@ -82,7 +83,8 @@ CREATE TABLE IF NOT EXISTS shops (
 """
 
 SHOP_ID = r"[a-z0-9][a-z0-9-]{1,29}"
-SHOP_FIELDS = ("name", "tagline", "line_user_id", "delivery_fee", "allow_cod", "online_pay", "open", "active", "sort")
+SHOP_FIELDS = ("name", "tagline", "line_user_id", "delivery_fee", "allow_cod", "online_pay", "listed", "open", "active",
+               "sort")
 
 
 def hash_token(token: str) -> str:
@@ -114,8 +116,9 @@ class FoodDB:
             self._conn.commit()
 
     # ---- shops -------------------------------------------------------
-    def shops(self, include_inactive: bool = False) -> list[dict]:
-        q = "SELECT * FROM shops" + ("" if include_inactive else " WHERE active = 1") + " ORDER BY sort, created_at"
+    def shops(self, include_inactive: bool = False, listed_only: bool = False) -> list[dict]:
+        q = "SELECT * FROM shops WHERE 1=1" + ("" if include_inactive else " AND active = 1") + \
+            (" AND listed = 1" if listed_only else "") + " ORDER BY sort, created_at"
         with self._lock:
             return [_shop(r) for r in self._conn.execute(q)]
 
@@ -132,14 +135,15 @@ class FoodDB:
     def create_shop(self, shop_id: str, name: str, **fields) -> tuple[dict, str]:
         """Returns (shop, dashboard password). The password is only ever available here."""
         token = secrets.token_urlsafe(12)
-        vals = {"tagline": "", "line_user_id": "", "delivery_fee": 30, "allow_cod": 1, "online_pay": 0, "open": 1,
-                "active": 1, "sort": 0, **{k: v for k, v in fields.items() if k in SHOP_FIELDS and v is not None}}
+        vals = {"tagline": "", "line_user_id": "", "delivery_fee": 30, "allow_cod": 1, "online_pay": 0, "listed": 1,
+                "open": 1, "active": 1, "sort": 0, **{k: v for k, v in fields.items() if k in SHOP_FIELDS and v is not None}}
         with self._lock:
             self._conn.execute(
-                "INSERT INTO shops (id,name,tagline,token_hash,line_user_id,delivery_fee,allow_cod,online_pay,open,"
-                "active,sort,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO shops (id,name,tagline,token_hash,line_user_id,delivery_fee,allow_cod,online_pay,listed,"
+                "open,active,sort,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (shop_id, name, vals["tagline"], hash_token(token), vals["line_user_id"], vals["delivery_fee"],
-                 vals["allow_cod"], vals["online_pay"], vals["open"], vals["active"], vals["sort"], now().isoformat()))
+                 vals["allow_cod"], vals["online_pay"], vals["listed"], vals["open"], vals["active"], vals["sort"],
+                 now().isoformat()))
             self._conn.commit()
         return self.shop(shop_id), token
 

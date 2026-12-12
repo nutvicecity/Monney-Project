@@ -94,6 +94,7 @@ class ShopPatch(BaseModel):
     delivery_fee: int | None = Field(default=None, ge=0, le=500)
     allow_cod: int | None = Field(default=None, ge=0, le=1)
     open: int | None = Field(default=None, ge=0, le=1)
+    listed: int | None = Field(default=None, ge=0, le=1)   # a shop may opt out of the shared list itself
 
 
 class ShopAdminPatch(ShopPatch):  # what only the platform owner may change

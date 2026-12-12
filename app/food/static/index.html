@@ -370,8 +370,9 @@ function renderHome(){
   const first=S.menu.items.find(i=>i.available)||S.menu.items[0];
   const sh=S.menu.shop;$('shopName').textContent=sh.name||cfg.shop||'ร้านอาหาร';
   $('heroTag').textContent=sh.tagline||'สั่งใน LINE ได้เลย ไม่ต้องโหลดแอพ';
-  $('homeBack').innerHTML=S.shops.length>1?I.back:I.x;$('homeBack').onclick=S.shops.length>1?()=>go('shops'):closeApp;
-  $('homeBack').setAttribute('aria-label',S.shops.length>1?'เลือกร้านอื่น':'ปิด');
+  const more=S.shops.length>1&&!S.viaLink;   // a shop's own link never leads to other shops
+  $('homeBack').innerHTML=more?I.back:I.x;$('homeBack').onclick=more?()=>go('shops'):closeApp;
+  $('homeBack').setAttribute('aria-label',more?'เลือกร้านอื่น':'ปิด');
   const cb=$('closedBanner');cb.style.display=sh.open?'none':'block';cb.textContent=sh.name+' ปิดรับออเดอร์อยู่ตอนนี้ ดูเมนูได้แต่ยังสั่งไม่ได้';
   $('heroPlate').innerHTML=first?`<div style="border:10px solid #0A1A13;border-radius:50%">${plate(first,230)}</div>`:'';
   $('hello').textContent='คุณ'+(S.me.name||'ลูกค้า'); $('avatar').textContent=(S.me.name||'N').trim().charAt(0).toUpperCase();
@@ -534,9 +535,11 @@ async function boot(){
     S.shops=shops;S.me=me;S.form.address=me.address||'';S.form.phone=me.phone||'';
     const act=me.active_order;
     const want=wantedShop(),ids=shops.map(x=>x.id);
-    let pick=ids.includes(want)?want:shops.length===1?shops[0].id:'';
-    if(!pick&&act&&ids.includes(act.shop_id))pick=act.shop_id;
-    if(pick){S.menu=await api('/api/food/menu?shop='+encodeURIComponent(pick));S.shopId=pick;sessionStorage.shop=pick;
+    let pick=want||(shops.length===1?shops[0].id:'');
+    if(!pick&&act)pick=act.shop_id;
+    S.viaLink=!!new URLSearchParams(location.search).get('shop')||!!want&&!ids.includes(want);  // opened from one shop's own link/QR
+    if(pick){try{S.menu=await api('/api/food/menu?shop='+encodeURIComponent(pick))}catch(e){S.menu=null;if(shops.length!==1&&pick===want)pick='';else if(!ids.includes(pick))throw e}}
+    if(pick&&S.menu){S.shopId=pick;sessionStorage.shop=pick;
       try{S.cart=JSON.parse(localStorage.getItem(cartKey())||'[]')}catch(e){S.cart=[]}
       pruneCart();S.pay=S.menu.shop.promptpay?'pp':'cod'}
     $('boot').style.display='none';
