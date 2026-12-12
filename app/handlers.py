@@ -30,6 +30,7 @@ ADMIN_MENU = {"ตั้งเมนู", "setmenu"}
 ADMIN_REPORT = {"รายงาน", "report"}
 ADMIN_HELP = {"แอดมิน", "admin"}
 ADMIN_PARTNERS = {"พาร์ทเนอร์", "partners"}
+ADMIN_AGENTS = {"ตัวแทน", "agents"}
 ADMIN_REMIND = {"เตือน", "remind"}
 
 
@@ -192,6 +193,8 @@ class BotHandler:
             "• ตั้งเมนู — ติดตั้ง/อัปเดตเมนูด้านล่างแชท\n"
             "• พาร์ทเนอร์ — ยอดและค่าคอมมิชชันเดือนนี้\n"
             "• พาร์ทเนอร์ เพิ่ม KRUPLOY 30 ครูพลอย — เพิ่มพาร์ทเนอร์ (โค้ด, %คอม, ชื่อ)\n"
+            "• ตัวแทน เพิ่ม KRUPLOY ครูพลอย — เพิ่มตัวแทนขาย รับ 99 บาท/คน/เดือน ทั้งสายที่ชวนต่อ\n"
+            "• ตัวแทน จ่าย KRUPLOY 500 — บันทึกว่าโอนให้ตัวแทนแล้ว\n"
             "• เตือน — ส่งข้อความเตือนหมดอายุตอนนี้ (ปกติส่งเองทุกวัน 10:00)\n"
             f"คลิปอัตโนมัติ: {'ทุกวัน ' + str(self.s.marketing_hour).zfill(2) + ':00 น.' if self.s.marketing_daily else 'ปิด'}"
         )
@@ -216,11 +219,17 @@ class BotHandler:
         rows = self.db.partner_report()
         if not rows:
             return "ยังไม่มีพาร์ทเนอร์\nเพิ่มด้วย: พาร์ทเนอร์ เพิ่ม KRUPLOY 30 ครูพลอย"
-        lines = ["🤝 พาร์ทเนอร์ (เดือนนี้)"]
+        lines = ["🤝 พาร์ทเนอร์/ตัวแทน (เดือนนี้)"]
         for r in rows:
-            lines.append(f"• {r['code']} {r['name']} ({r['commission_pct']}%)\n"
-                         f"  สมัคร {r['signups']} · จ่ายอยู่ {r['paying']} · ยอด {r['revenue']:,} บ."
-                         f" · ค่าคอม {r['commission']:,} บ.")
+            if r["rate_thb"] is None:
+                lines.append(f"• {r['code']} {r['name']} ({r['commission_pct']}%)\n"
+                             f"  สมัคร {r['signups']} · จ่ายอยู่ {r['paying']} · ยอด {r['revenue']:,} บ."
+                             f" · ค่าคอม {r['commission']:,} บ.")
+            else:
+                lines.append(f"• {r['code']} {r['name']} (ตัวแทน {r['rate_thb']} บ./เดือน)\n"
+                             f"  ทั้งสาย {r['signups']} (มาจากเพื่อนชวน {r['via_friends']}) · จ่ายอยู่ {r['paying']}"
+                             f" · ได้เดือนนี้ {r['commission']:,} บ.\n"
+                             f"  ได้รวม {r['earned_total']:,} · โอนแล้ว {r['paid_thb']:,} · ค้างโอน {r['owed']:,} บ.")
         return "\n".join(lines)
 
     async def _admin_command(self, user_id: str, reply_token: str | None, key: str, text: str = "") -> bool:
@@ -237,6 +246,29 @@ class BotHandler:
             else:
                 msg = f"โค้ด {code} มีอยู่แล้ว ลองโค้ดอื่นค่ะ"
             await self.line.send(user_id, reply_token, msg)
+            return True
+        if len(parts) >= 4 and parts[0] in ADMIN_AGENTS and parts[1] in ("จ่าย", "pay"):
+            code = parts[2].upper()
+            if not parts[3].isdigit() or int(parts[3]) <= 0 or not self.db.record_partner_payout(code, int(parts[3])):
+                msg = "รูปแบบ: ตัวแทน จ่าย KRUPLOY 500 (ต้องเป็นตัวแทนที่เพิ่มด้วยคำสั่ง ตัวแทน เพิ่ม)"
+            else:
+                msg = f"✅ บันทึกว่าโอนให้ {code} {int(parts[3]):,} บาทแล้ว\n\n{self.partners_text()}"
+            await self.line.send(user_id, reply_token, msg)
+            return True
+        if len(parts) >= 3 and parts[0] in ADMIN_AGENTS and parts[1] in ("เพิ่ม", "add"):
+            code, name = parts[2].upper(), " ".join(parts[3:]) or parts[2].upper()
+            if not (code.isalnum() and code.isascii() and 4 <= len(code) <= 12):
+                msg = "รูปแบบ: ตัวแทน เพิ่ม KRUPLOY ครูพลอย\n(โค้ดภาษาอังกฤษ/ตัวเลข 4-12 ตัว)"
+            elif self.db.add_partner(code, name, 0, growth.AGENT_RATE_THB):
+                msg = (f"✅ เพิ่มตัวแทน {code} ({name}) รับ {growth.AGENT_RATE_THB} บาท/คน/เดือน "
+                       f"ทุกคนที่ใช้โค้ดนี้และเพื่อนที่คนเหล่านั้นชวนต่อทุกชั้น\n\n"
+                       f"ข้อความให้ตัวแทนส่งต่อ:\n{growth.share_text(code, self.s.line_bot_id, self.s.profile)}")
+            else:
+                msg = f"โค้ด {code} มีอยู่แล้ว ลองโค้ดอื่นค่ะ"
+            await self.line.send(user_id, reply_token, msg)
+            return True
+        if key in ADMIN_AGENTS:
+            await self.line.send(user_id, reply_token, self.partners_text())
             return True
         if key in ADMIN_PARTNERS:
             await self.line.send(user_id, reply_token, self.partners_text())

@@ -34,6 +34,13 @@ class Settings:
     marketing_hour: int = 8  # Bangkok time
     reminders_daily: bool = True
     reminder_hour: int = 10  # Bangkok time
+    # Food ordering (app.food.main): one shop per deployment
+    shop_name: str = "ร้านอาหาร"
+    liff_id: str = ""                 # LIFF app id, e.g. 1234567890-AbCdEfGh
+    line_login_channel_id: str = ""   # LINE Login channel that owns the LIFF app; tokens from other channels are refused
+    delivery_fee_thb: int = 30
+    allow_cod: bool = True
+    food_dev: bool = False            # accept X-Dev-User instead of a LINE token (local demo/tests only)
 
     @property
     def profile(self) -> Niche:
@@ -94,4 +101,10 @@ def load_settings() -> Settings:
         marketing_hour=int(_env("MARKETING_HOUR", "8")),
         reminders_daily=_flag("REMINDERS_DAILY", True),
         reminder_hour=int(_env("REMINDER_HOUR", "10")),
+        shop_name=_env("SHOP_NAME", "ร้านอาหาร"),
+        liff_id=_env("LIFF_ID", ""),
+        line_login_channel_id=_env("LINE_LOGIN_CHANNEL_ID", ""),
+        delivery_fee_thb=int(_env("DELIVERY_FEE_THB", "30")),
+        allow_cod=_flag("ALLOW_COD", True),
+        food_dev=_flag("FOOD_DEV", False),
     )

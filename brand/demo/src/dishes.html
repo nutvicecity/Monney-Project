@@ -1,0 +1,73 @@
+<!doctype html><meta charset="utf-8"><style>*{margin:0}body{width:800px;height:800px;overflow:hidden}svg{display:block}</style>
+<div id="root"></div>
+<script>
+const q=new URLSearchParams(location.search).get('d');
+let seed=7;const rnd=()=>(seed=(seed*9301+49297)%233280)/233280;
+const R=(a,b)=>a+rnd()*(b-a);
+const NS='http://www.w3.org/2000/svg';
+let out='';
+const defs=`<defs>
+<radialGradient id="table" cx="50%" cy="40%" r="80%"><stop offset="0" stop-color="#E9D3B4"/><stop offset="1" stop-color="#C79A68"/></radialGradient>
+<radialGradient id="plate" cx="40%" cy="35%" r="75%"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#E4E0DA"/></radialGradient>
+<radialGradient id="plateIn" cx="45%" cy="40%" r="70%"><stop offset="0" stop-color="#F6F3EE"/><stop offset="1" stop-color="#EAE5DD"/></radialGradient>
+<radialGradient id="rice" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="#FFFDF4"/><stop offset="1" stop-color="#EFE3C2"/></radialGradient>
+<linearGradient id="chk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FBF1DC"/><stop offset="1" stop-color="#E9CFA2"/></linearGradient>
+<linearGradient id="fry" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#E8A63E"/><stop offset="1" stop-color="#A9591A"/></linearGradient>
+<radialGradient id="cuc" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#CFE8A0"/><stop offset=".7" stop-color="#9ACB5A"/><stop offset="1" stop-color="#4E8F2F"/></radialGradient>
+<radialGradient id="broth" cx="45%" cy="40%" r="70%"><stop offset="0" stop-color="#8A4A22"/><stop offset="1" stop-color="#4A230F"/></radialGradient>
+<radialGradient id="tomyum" cx="45%" cy="40%" r="70%"><stop offset="0" stop-color="#F58A2F"/><stop offset="1" stop-color="#C8421A"/></radialGradient>
+<radialGradient id="bowl" cx="40%" cy="35%" r="75%"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#D5DDE6"/></radialGradient>
+<filter id="sh" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="14"/></filter>
+<filter id="sh2" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="5"/></filter>
+<filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="3"/><feColorMatrix values="0 0 0 0 .3  0 0 0 0 .2  0 0 0 0 .1  0 0 0 .13 0"/></filter>
+</defs>`;
+const bg=`<rect width="800" height="800" fill="url(#table)"/><rect width="800" height="800" filter="url(#grain)"/>
+<g opacity=".18" stroke="#8A5A2B" stroke-width="2"><path d="M0 120H800M0 280H800M0 470H800M0 640H800"/></g>`;
+const shadow=(cx,cy,r)=>`<ellipse cx="${cx+10}" cy="${cy+22}" rx="${r}" ry="${r*0.96}" fill="#4A2A10" opacity=".38" filter="url(#sh)"/>`;
+const plate=(cx,cy,r)=>shadow(cx,cy,r)+`<circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#plate)"/><circle cx="${cx}" cy="${cy}" r="${r*0.78}" fill="url(#plateIn)" stroke="#DAD4CA" stroke-width="3"/>`;
+const grains=(cx,cy,rx,ry,n,fill='#FFFFFF')=>{let s='';for(let i=0;i<n;i++){const a=rnd()*6.283,d=Math.sqrt(rnd());const x=cx+Math.cos(a)*rx*d,y=cy+Math.sin(a)*ry*d;s+=`<ellipse cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" rx="6" ry="2.6" fill="${fill}" opacity="${R(.5,.95).toFixed(2)}" transform="rotate(${R(0,180).toFixed(0)} ${x.toFixed(1)} ${y.toFixed(1)})"/>`}return s};
+const riceMound=(cx,cy,rx,ry)=>`<ellipse cx="${cx+8}" cy="${cy+12}" rx="${rx}" ry="${ry}" fill="#8A6A3A" opacity=".25" filter="url(#sh2)"/><ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" fill="url(#rice)"/><ellipse cx="${cx-rx*.25}" cy="${cy-ry*.3}" rx="${rx*.5}" ry="${ry*.35}" fill="#fff" opacity=".45"/>`+grains(cx,cy,rx*.92,ry*.9,150,'#FFFEF8')+grains(cx,cy+8,rx*.85,ry*.8,60,'#E9D9AE');
+const cuke=(x,y,r=28)=>`<circle cx="${x+3}" cy="${y+5}" r="${r}" fill="#3A5A20" opacity=".3" filter="url(#sh2)"/><circle cx="${x}" cy="${y}" r="${r}" fill="url(#cuc)"/><circle cx="${x}" cy="${y}" r="${r*.62}" fill="#E4F3C0" opacity=".75"/><g fill="#9ACB5A">${[0,1,2,3,4,5,6,7].map(i=>`<ellipse cx="${x+Math.cos(i*.785)*r*.3}" cy="${y+Math.sin(i*.785)*r*.3}" rx="3" ry="5" transform="rotate(${i*45} ${x+Math.cos(i*.785)*r*.3} ${y+Math.sin(i*.785)*r*.3})"/>`).join('')}</g>`;
+const leaf=(x,y,t,c='#3F9A3A',s=1)=>`<path d="M0 0C12 -14 34 -14 46 0 34 14 12 14 0 0Z" fill="${c}" transform="translate(${x} ${y}) rotate(${t}) scale(${s})"/><path d="M0 0H44" stroke="#2A6A2A" stroke-width="2" transform="translate(${x} ${y}) rotate(${t}) scale(${s})"/>`;
+const sprig=(x,y)=>[0,40,80,-40,-80].map(a=>leaf(x,y,a-20,'#4BA844',.9)).join('')+`<circle cx="${x}" cy="${y}" r="5" fill="#2F7A2D"/>`;
+const cup=(cx,cy,r,col,inner)=>shadow(cx,cy,r*1.0)+`<circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#plate)"/><circle cx="${cx}" cy="${cy}" r="${r*.82}" fill="${col}"/><circle cx="${cx-r*.2}" cy="${cy-r*.25}" r="${r*.5}" fill="#fff" opacity=".18"/>${inner||''}`;
+const chili=(x,y,t)=>`<ellipse cx="${x}" cy="${y}" rx="14" ry="5" fill="#E02A1B" transform="rotate(${t} ${x} ${y})"/><ellipse cx="${x-3}" cy="${y-1}" rx="6" ry="2" fill="#F66" opacity=".7" transform="rotate(${t} ${x} ${y})"/>`;
+const chickenSlices=(x,y,n,ang)=>{let s='';for(let i=0;i<n;i++){const cx=x+i*34,cy=y+Math.sin(i*.6)*6;s+=`<g transform="rotate(${ang} ${cx} ${cy})"><rect x="${cx-24}" y="${cy-52}" width="48" height="108" rx="20" fill="#7A5A2A" opacity=".25" transform="translate(5 7)" filter="url(#sh2)"/><rect x="${cx-24}" y="${cy-52}" width="48" height="108" rx="20" fill="url(#chk)"/><path d="M${cx-24} ${cy-30}Q${cx-30} ${cy-52} ${cx} ${cy-52}" fill="none" stroke="#E7C06A" stroke-width="7" stroke-linecap="round"/><rect x="${cx-12}" y="${cy-30}" width="10" height="70" rx="5" fill="#fff" opacity=".4"/></g>`}return s};
+const friedPiece=(x,y,w,h,t)=>{let s=`<g transform="rotate(${t} ${x} ${y})"><ellipse cx="${x+6}" cy="${y+10}" rx="${w}" ry="${h}" fill="#4A2A10" opacity=".35" filter="url(#sh2)"/><path d="M${x-w} ${y}C${x-w} ${y-h*1.1} ${x+w*.4} ${y-h*1.3} ${x+w} ${y-h*.2}C${x+w*1.05} ${y+h*.9} ${x-w*.3} ${y+h*1.1} ${x-w} ${y}Z" fill="url(#fry)"/>`;for(let i=0;i<26;i++)s+=`<circle cx="${x+R(-w,w)*.85}" cy="${y+R(-h,h)*.8}" r="${R(2,6)}" fill="${rnd()>.5?'#F6CD72':'#8E4513'}" opacity="${R(.35,.8)}"/>`;return s+`<path d="M${x-w*.6} ${y-h*.3}Q${x} ${y-h*.9} ${x+w*.6} ${y-h*.3}" stroke="#FFE7A8" stroke-width="5" fill="none" opacity=".55" stroke-linecap="round"/></g>`};
+const soupBowl=(cx,cy)=>shadow(cx,cy,92)+`<circle cx="${cx}" cy="${cy}" r="92" fill="url(#bowl)"/><circle cx="${cx}" cy="${cy}" r="92" fill="none" stroke="#2F6FB5" stroke-width="7" opacity=".85"/><circle cx="${cx}" cy="${cy}" r="72" fill="#E8C873"/><circle cx="${cx}" cy="${cy}" r="72" fill="#FFF3C8" opacity=".35"/><circle cx="${cx-14}" cy="${cy-12}" r="26" fill="#fff" opacity=".22"/>`+[0,1,2,3,4,5,6].map(i=>`<circle cx="${cx+Math.cos(i*1.2)*38}" cy="${cy+Math.sin(i*1.2)*34}" r="5" fill="#4BA844"/>`).join('')+`<ellipse cx="${cx+30}" cy="${cy+10}" rx="14" ry="6" fill="#C9962A" opacity=".5"/>`;
+const sauceCup=(cx,cy,col)=>cup(cx,cy,52,col,`<circle cx="${cx-12}" cy="${cy-8}" r="4" fill="#E8D06A"/>`+chili(cx+10,cy+8,30)+chili(cx-4,cy+14,-20));
+const dish={};
+dish.kmg=()=>bg+plate(400,430,300)+riceMound(310,430,120,100)+chickenSlices(430,430,5,12)+cuke(395,630,30)+cuke(450,640,28)+cuke(505,628,26)+sprig(470,300)+soupBowl(130,130)+sauceCup(680,130,'#6B2A12');
+dish.kmgf=()=>bg+plate(400,430,300)+riceMound(300,440,122,102)+friedPiece(470,400,88,56,-30)+friedPiece(500,500,80,50,15)+cuke(380,640,28)+cuke(436,650,26)+cuke(492,640,24)+sprig(300,300)+soupBowl(130,130)+sauceCup(680,130,'#D8321E');
+dish.kmgm=()=>bg+plate(400,430,300)+riceMound(290,440,115,98)+chickenSlices(405,410,4,-8)+friedPiece(520,350,70,44,-25)+friedPiece(540,490,70,44,20)+cuke(370,650,26)+cuke(424,660,24)+sprig(310,300)+soupBowl(130,130)+sauceCup(680,130,'#7A2A12')+sauceCup(680,680,'#D8321E');
+const noodles=(cx,cy,r,col)=>{let s='';for(let i=0;i<46;i++){const a=rnd()*6.283,d=Math.sqrt(rnd())*r;const x=cx+Math.cos(a)*d,y=cy+Math.sin(a)*d;s+=`<path d="M${x-26} ${y}q13 -16 26 0t26 0" stroke="${col}" stroke-width="5" fill="none" stroke-linecap="round" opacity=".9" transform="rotate(${R(0,180)} ${x} ${y})"/>`}return s};
+const meatball=(x,y)=>`<circle cx="${x+3}" cy="${y+5}" r="23" fill="#2A1208" opacity=".4" filter="url(#sh2)"/><circle cx="${x}" cy="${y}" r="23" fill="#D9B88F"/><circle cx="${x-7}" cy="${y-8}" r="9" fill="#fff" opacity=".4"/><circle cx="${x+8}" cy="${y+6}" r="2.5" fill="#B58E62"/><circle cx="${x-4}" cy="${y+10}" r="2" fill="#B58E62"/>`;
+const pork=(x,y,t)=>`<g transform="rotate(${t} ${x} ${y})"><rect x="${x-34}" y="${y-18}" width="68" height="36" rx="16" fill="#E6B9A2"/><rect x="${x-26}" y="${y-8}" width="40" height="8" rx="4" fill="#fff" opacity=".4"/><rect x="${x-34}" y="${y-18}" width="68" height="36" rx="16" fill="none" stroke="#C48C74" stroke-width="2"/></g>`;
+const greens=(x,y)=>[0,1,2,3].map(i=>`<path d="M${x} ${y}q${20+i*8} ${-30+i*10} ${60-i*5} ${-10+i*14}" stroke="#3E9A38" stroke-width="9" fill="none" stroke-linecap="round" opacity=".95"/>`).join('')+leaf(x+50,y-26,-30,'#4BAA44',.8)+leaf(x+34,y+22,40,'#3E9A38',.8);
+const noodleBowl=(brothFill,topping,sp)=>bg+shadow(400,420,310)+`<circle cx="400" cy="420" r="310" fill="url(#bowl)"/><circle cx="400" cy="420" r="310" fill="none" stroke="#2F6FB5" stroke-width="10" opacity=".8"/><circle cx="400" cy="420" r="262" fill="${brothFill}"/><circle cx="400" cy="420" r="262" fill="none" stroke="#000" stroke-opacity=".18" stroke-width="10"/>`+topping+`<ellipse cx="270" cy="270" rx="90" ry="40" fill="#fff" opacity=".12" transform="rotate(-30 270 270)"/>`+sp;
+const spoon=`<g transform="rotate(-40 700 690)"><ellipse cx="700" cy="640" rx="46" ry="30" fill="#C9CED6"/><ellipse cx="700" cy="640" rx="36" ry="22" fill="#EEF1F5"/><rect x="694" y="660" width="12" height="130" rx="6" fill="#C9CED6"/></g>`;
+const lime=(x,y)=>`<g transform="rotate(20 ${x} ${y})"><path d="M${x-46} ${y}A46 46 0 0 1 ${x+46} ${y}Z" fill="#B7D95A"/><path d="M${x-36} ${y-4}A36 36 0 0 1 ${x+36} ${y-4}Z" fill="#E6F2A8"/><path d="M${x} ${y-4}V${y-34}M${x-24} ${y-4}L${x-17} ${y-26}M${x+24} ${y-4}L${x+17} ${y-26}" stroke="#B7D95A" stroke-width="3"/></g>`;
+dish.boat=()=>noodleBowl('url(#broth)',noodles(400,420,200,'#F4E7C6')+meatball(330,380)+meatball(440,360)+meatball(380,480)+meatball(470,470)+pork(300,470,-20)+pork(480,400,30)+pork(400,420,5)+greens(330,330)+greens(440,520)+[...Array(40)].map(()=>`<circle cx="${R(210,590)}" cy="${R(240,600)}" r="${R(1.5,3.5)}" fill="#E8B04A" opacity=".8"/>`).join('')+chili(520,500,40)+chili(290,540,-40),lime(690,150)+spoon);
+dish.tomyum=()=>noodleBowl('url(#tomyum)',noodles(400,420,205,'#FFF0CF')+[...Array(28)].map(()=>`<circle cx="${R(230,570)}" cy="${R(250,590)}" r="${R(5,9)}" fill="#B9835A" opacity=".95"/>`).join('')+[...Array(22)].map(()=>`<circle cx="${R(220,580)}" cy="${R(240,600)}" r="${R(3,6)}" fill="#E9CF9A"/>`).join('')+[...Array(24)].map(()=>`<ellipse cx="${R(220,580)}" cy="${R(240,600)}" rx="11" ry="3.5" fill="#B71C12" transform="rotate(${R(0,180)} 400 420)"/>`).join('')+sprig(330,330)+sprig(480,500)+meatball(420,400)+meatball(350,470),lime(690,150)+spoon);
+const glass=(top,mid,bot,pearls,label)=>`<rect width="800" height="800" fill="url(#table)"/><rect width="800" height="800" filter="url(#grain)"/><ellipse cx="400" cy="715" rx="190" ry="34" fill="#4A2A10" opacity=".4" filter="url(#sh)"/>
+<path d="M235 190L270 700Q272 725 300 725H500Q528 725 530 700L565 190Z" fill="#fff" opacity=".35"/>
+<clipPath id="g"><path d="M243 200L277 696Q279 716 302 716H498Q521 716 523 696L557 200Z"/></clipPath>
+<g clip-path="url(#g)"><rect x="230" y="200" width="340" height="520" fill="${bot}"/><rect x="230" y="200" width="340" height="300" fill="${mid}"/><rect x="230" y="200" width="340" height="120" fill="${top}"/>
+<path d="M230 330Q300 300 360 340T480 330T570 340V380H230Z" fill="${top}" opacity=".9"/>
+${[...Array(7)].map((_,i)=>`<rect x="${R(260,470)}" y="${R(230,520)}" width="78" height="78" rx="14" fill="#fff" opacity=".28" stroke="#fff" stroke-opacity=".5" transform="rotate(${R(-25,25)} 400 400)"/>`).join('')}
+${pearls?[...Array(54)].map(()=>`<circle cx="${R(280,520)}" cy="${R(630,704)}" r="15" fill="#1D120C"/><circle cx="${R(280,520)}" cy="${R(630,704)}" r="0" fill="#fff"/>`).join('')+[...Array(20)].map(()=>{const x=R(285,515),y=R(640,700);return `<circle cx="${x}" cy="${y}" r="15" fill="#2A1A10"/><circle cx="${x-5}" cy="${y-5}" r="4.5" fill="#fff" opacity=".6"/>`}).join(''):''}
+</g>
+<path d="M243 200L277 696Q279 716 302 716H498Q521 716 523 696L557 200Z" fill="none" stroke="#fff" stroke-width="6" opacity=".75"/>
+<path d="M262 230L290 640" stroke="#fff" stroke-width="12" stroke-linecap="round" opacity=".5"/>
+<ellipse cx="400" cy="200" rx="157" ry="26" fill="${top}" stroke="#fff" stroke-width="6" opacity=".95"/><ellipse cx="400" cy="198" rx="140" ry="16" fill="#fff" opacity=".25"/>
+<g transform="rotate(8 470 150)"><rect x="458" y="30" width="22" height="420" rx="11" fill="#E02A1B"/>${[0,1,2,3,4,5,6].map(i=>`<rect x="458" y="${50+i*56}" width="22" height="22" fill="#fff" opacity=".85"/>`).join('')}</g>`;
+dish.milktea=()=>glass('#F4D9B0','#C4772F','#8A4A18',true);
+dish.matcha=()=>glass('#EAF3D2','#9CC25A','#5E8F2F',false);
+
+dish.soup=()=>bg+shadow(400,420,300)+`<g transform="translate(400 420) scale(3.15) translate(-400 -420)">${soupBowl(400,420)}</g>`+sprig(640,150)+sauceCup(130,680,'#6B2A12')+`<g transform="rotate(-35 650 680)"><ellipse cx="650" cy="640" rx="46" ry="30" fill="#C9CED6"/><ellipse cx="650" cy="640" rx="36" ry="22" fill="#EEF1F5"/><rect x="644" y="660" width="12" height="120" rx="6" fill="#C9CED6"/></g>`;
+const beef=(x,y,t)=>`<g transform="rotate(${t} ${x} ${y})"><rect x="${x-34}" y="${y-17}" width="68" height="34" rx="15" fill="#8A3A2A"/><rect x="${x-24}" y="${y-8}" width="36" height="7" rx="3.5" fill="#fff" opacity=".28"/></g>`;
+dish.boatbeef=()=>noodleBowl('url(#broth)',noodles(400,420,200,'#F4E7C6')+beef(310,380,-20)+beef(460,360,25)+beef(400,470,5)+beef(500,470,-30)+beef(320,480,20)+meatball(400,390)+meatball(470,430)+greens(330,330)+greens(450,525)+[...Array(40)].map(()=>`<circle cx="${R(210,590)}" cy="${R(240,600)}" r="${R(1.5,3.5)}" fill="#E8B04A" opacity=".8"/>`).join('')+chili(520,500,40),lime(690,150)+spoon);
+dish.thai=()=>glass('#F7DDB8','#E8731F','#C8561A',false);
+dish.cocoa=()=>glass('#EAD3BD','#7A4A2B','#46261A',false);
+document.getElementById('root').innerHTML=`<svg width="800" height="800" viewBox="0 0 800 800" xmlns="${NS}">${defs}${dish[q]()}</svg>`;
+</script>

@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ไรเดอร์ · รับงานส่งอาหาร</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap">
+<style>
+
+:root{--bg:#10261D;--card:#183428;--line:#27483A;--line2:#3D6352;--cream:#F4EDE0;--muted:#B8C2B5;--gold:#D9B36C;--deep:#0B1D15}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#08130E;font-family:'IBM Plex Sans Thai',system-ui,sans-serif;color:var(--cream);-webkit-tap-highlight-color:transparent}
+body{display:flex;justify-content:center}
+h1,h2,p{margin:0}
+button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:0}
+a{color:var(--gold);text-decoration:none;cursor:pointer}
+input,textarea{font:inherit}
+.app{position:relative;width:100%;max-width:430px;height:100vh;height:100dvh;background:var(--bg);overflow:hidden}
+@media (min-width:600px){body{align-items:center}.app{height:844px;max-height:calc(100vh - 40px);border-radius:32px;box-shadow:0 30px 80px rgba(0,0,0,.6)}}
+.screen{position:absolute;inset:0;display:none;flex-direction:column}
+.screen.on{display:flex;animation:fade .25s ease}
+@keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.scroll{flex:1;overflow-y:auto;scrollbar-width:none}
+.scroll::-webkit-scrollbar{display:none}
+.top{height:54px;flex-shrink:0;display:flex;align-items:center;justify-content:space-between;padding:0 6px;border-bottom:1px solid var(--line)}
+.top .t{font-size:15px;font-weight:600}
+.ib{width:44px;height:44px;display:flex;align-items:center;justify-content:center;color:var(--cream);border-radius:50%}
+.script{font-family:'Parisienne',cursive;color:var(--gold);line-height:1.1}
+.serif{font-family:'Noto Serif Thai',serif;font-weight:600}
+.muted{color:var(--muted)}
+.gold{color:var(--gold)}
+.pill{flex-shrink:0;height:40px;padding:0 16px;border-radius:999px;border:1px solid var(--line2);font-size:13px;white-space:nowrap}
+.pill.on{background:var(--gold);border-color:var(--gold);color:var(--bg);font-weight:600}
+.btn{height:56px;border-radius:16px;background:var(--gold);color:var(--bg);font-weight:600;font-size:15px;display:flex;align-items:center;justify-content:center;width:100%;transition:filter .15s}
+.btn:hover{filter:brightness(1.08)}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.btn.ghost{background:transparent;border:1px solid var(--line2);color:var(--cream);font-weight:400}
+.bar{position:absolute;left:0;right:0;bottom:0;padding:12px 16px calc(18px + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--line)}
+.plate{border-radius:50%;overflow:hidden;flex-shrink:0;box-shadow:0 16px 34px rgba(0,0,0,.5)}
+.plate img,.plate svg{width:100%;height:100%;display:block;object-fit:cover}
+.card{background:var(--card);border:1px solid var(--line);border-radius:20px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;padding:0 20px}
+.dcard{display:flex;flex-direction:column;align-items:center;gap:10px;padding:16px 12px 14px;text-align:center;transition:transform .15s,border-color .15s}
+.dcard:hover{transform:translateY(-2px);border-color:var(--line2)}
+.plus{width:30px;height:30px;border-radius:50%;background:var(--gold);color:var(--bg);display:flex;align-items:center;justify-content:center}
+.h2{font-size:15px;font-weight:600;margin-bottom:10px}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:4px;background:var(--card);border-radius:14px}
+.seg button{height:44px;border-radius:10px;font-size:13px}
+.seg button.on{background:var(--gold);color:var(--bg);font-weight:600}
+.opt{width:100%;display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:14px;border:1px solid var(--line);text-align:left}
+.opt.on{background:var(--card);border-color:var(--gold)}
+.radio{width:18px;height:18px;flex-shrink:0;border-radius:50%;border:1.5px solid #5E8170}
+.opt.on .radio{border:6px solid var(--gold)}
+.chk{width:22px;height:22px;flex-shrink:0;border-radius:6px;border:1.5px solid #5E8170;display:flex;align-items:center;justify-content:center}
+.chk.on{background:var(--gold);border-color:var(--gold)}
+.step{display:flex;gap:14px}
+.dot{width:24px;height:24px;border-radius:50%;border:1.5px solid #5E8170;display:flex;align-items:center;justify-content:center;flex-shrink:0;transition:all .3s}
+.dot.done{background:var(--gold);border-color:var(--gold)}
+.dot.cur{border:6px solid var(--gold);background:var(--bg)}
+.vline{width:2px;flex:1;min-height:20px;background:var(--line)}
+.vline.done{background:var(--gold)}
+.qty{display:flex;align-items:center;border:1px solid var(--line2);border-radius:14px}
+.qty button{width:40px;height:44px;font-size:20px}
+.qty span{min-width:22px;text-align:center;font-weight:600}
+.toast{position:absolute;left:50%;bottom:110px;transform:translate(-50%,20px);background:var(--cream);color:var(--bg);padding:10px 18px;border-radius:999px;font-size:14px;font-weight:600;opacity:0;pointer-events:none;transition:all .25s;white-space:nowrap;z-index:9}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.chat{background:#DCE3DC;color:#173A2A}
+.bubble{max-width:80%;padding:9px 14px;font-size:14px;line-height:1.5}
+.rm{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;background:var(--line);border-top:1px solid var(--line)}
+.rm button{height:96px;background:var(--bg);color:var(--cream);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-size:13px}
+.rm button:first-child{background:var(--gold);color:var(--bg);font-weight:600}
+.rm button:hover{filter:brightness(1.15)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.empty{padding:30px 20px;text-align:center;color:var(--muted);font-size:14px;grid-column:1/-1}
+.field{width:100%;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;color:var(--cream);font-size:14px;outline:none}
+.field:focus{border-color:var(--gold)}
+.field.bad{border-color:#E0795F}
+.lab{display:block;font-size:13px;color:var(--muted);margin:0 0 6px}
+.err{color:#F2A28F;font-size:13px;margin-top:8px}
+.soldout{opacity:.5}
+.badge{font-size:11px;padding:3px 9px;border-radius:999px;background:#2B4A2F;color:#E6D3A6}
+.boot{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:32px;z-index:20;background:var(--bg)}
+.spin{width:30px;height:30px;border-radius:50%;border:3px solid var(--line2);border-top-color:var(--gold);animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+
+/* ===== ธีมกระจกโปร่งลอย (glass) ===== */
+:root{--bg:#0E2A24;--card:rgba(255,255,255,.075);--line:rgba(255,255,255,.14);--line2:rgba(255,255,255,.26);--cream:#F3F7F1;--muted:#B4C6BC;--gold:#B6F25C;--deep:transparent;--glow:rgba(182,242,92,.35)}
+html,body{background:#06150F}
+.app{background:#0B2620}
+.app::before{content:'';position:absolute;inset:-10%;z-index:0;pointer-events:none;
+ background:radial-gradient(40% 32% at 85% 8%,rgba(120,200,90,.34),transparent 70%),radial-gradient(45% 36% at 8% 38%,rgba(30,120,100,.45),transparent 70%),
+ radial-gradient(40% 30% at 90% 75%,rgba(110,70,170,.30),transparent 70%),radial-gradient(60% 40% at 30% 100%,rgba(182,242,92,.12),transparent 70%),
+ linear-gradient(160deg,#10372E,#0A211B 55%,#0D2A22)}
+.app::after{content:'';position:absolute;right:-60px;top:-50px;width:240px;height:240px;z-index:0;pointer-events:none;opacity:.5;
+ background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M10 90C10 40 40 10 90 10 90 60 60 90 10 90Z' fill='%2359B04A'/%3E%3Cpath d='M10 90L70 30' stroke='%23B6F25C' stroke-width='2' fill='none'/%3E%3C/svg%3E") no-repeat;filter:blur(2px)}
+.screen,.boot{z-index:1}
+.boot{background:#0B2620}
+.top{background:rgba(255,255,255,.05);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-bottom:1px solid var(--line)}
+.ib{background:rgba(255,255,255,.08);border:1px solid var(--line);backdrop-filter:blur(12px)}
+.serif{font-family:'IBM Plex Sans Thai',system-ui,sans-serif;font-weight:700;letter-spacing:-.01em}
+.script{font-family:'IBM Plex Sans Thai',system-ui,sans-serif!important;font-size:12px!important;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:var(--gold);line-height:1.4!important}
+.card,.opt,.seg,.field,.qty,.chat{background:var(--card);border:1px solid var(--line);backdrop-filter:blur(20px) saturate(140%);-webkit-backdrop-filter:blur(20px) saturate(140%);
+ box-shadow:0 10px 30px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.22),inset 0 -1px 0 rgba(255,255,255,.04)}
+.card{border-radius:24px}
+.dcard{transition:transform .25s,box-shadow .25s,border-color .25s}
+.dcard:hover{transform:translateY(-4px) perspective(600px) rotateX(2deg);border-color:var(--line2);box-shadow:0 18px 40px rgba(0,0,0,.4),0 0 0 1px rgba(182,242,92,.25),inset 0 1px 0 rgba(255,255,255,.3)}
+.opt.on{background:rgba(182,242,92,.12);border-color:rgba(182,242,92,.6);box-shadow:0 0 22px rgba(182,242,92,.18),inset 0 1px 0 rgba(255,255,255,.25)}
+.pill{background:rgba(255,255,255,.07);border:1px solid var(--line);backdrop-filter:blur(14px);box-shadow:inset 0 1px 0 rgba(255,255,255,.18)}
+.pill.on,.seg button.on{background:linear-gradient(180deg,#CBFA85,#9EDD42);color:#0B2620;border-color:transparent;box-shadow:0 6px 18px var(--glow),inset 0 1px 0 rgba(255,255,255,.7)}
+.btn{background:linear-gradient(180deg,#CBFA85,#9EDD42);color:#0B2620;box-shadow:0 10px 28px var(--glow),inset 0 1px 0 rgba(255,255,255,.75),inset 0 -2px 0 rgba(0,0,0,.08);position:relative;overflow:hidden}
+.btn::after{content:'';position:absolute;left:0;right:0;top:0;height:45%;background:linear-gradient(180deg,rgba(255,255,255,.35),transparent);pointer-events:none}
+.btn.ghost{background:rgba(255,255,255,.08);color:var(--cream);box-shadow:inset 0 1px 0 rgba(255,255,255,.2);backdrop-filter:blur(14px)}
+.btn.ghost::after{display:none}
+.plus{background:linear-gradient(180deg,#CBFA85,#9EDD42);box-shadow:0 4px 12px var(--glow)}
+.bar{background:linear-gradient(0deg,rgba(8,30,24,.82),rgba(8,30,24,.35));backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-top:1px solid var(--line)}
+.plate{position:relative;box-shadow:0 22px 40px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.12)}
+.plate::after{content:'';position:absolute;inset:0;border-radius:50%;background:linear-gradient(135deg,rgba(255,255,255,.3),transparent 42%,rgba(0,0,0,.18));pointer-events:none}
+#heroPlate>div,#dishPlate>div{animation:float 6s ease-in-out infinite;filter:drop-shadow(0 26px 30px rgba(0,0,0,.5));background:rgba(255,255,255,.06)!important;border-color:rgba(255,255,255,.16)!important;backdrop-filter:blur(8px)}
+@keyframes float{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(-9px) rotate(1.5deg)}}
+.badge{background:rgba(182,242,92,.16);color:#D8F9A8;border:1px solid rgba(182,242,92,.3);backdrop-filter:blur(8px)}
+.dot.cur{background:#0B2620;box-shadow:0 0 14px var(--glow)}
+.dot.done{box-shadow:0 0 12px var(--glow)}
+.chk.on{box-shadow:0 0 12px var(--glow)}
+.field:focus{border-color:var(--gold);box-shadow:0 0 0 3px rgba(182,242,92,.18)}
+.toast{background:rgba(255,255,255,.92);backdrop-filter:blur(10px)}
+.chip{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 14px;border-radius:999px;background:rgba(255,255,255,.07);border:1px solid var(--line);font-size:12px;backdrop-filter:blur(14px);box-shadow:inset 0 1px 0 rgba(255,255,255,.18)}
+[style*="border-radius:28px 28px 0 0"]{background:linear-gradient(180deg,rgba(255,255,255,.10),rgba(255,255,255,.04))!important;backdrop-filter:blur(26px) saturate(150%);-webkit-backdrop-filter:blur(26px) saturate(150%);border-top:1px solid rgba(255,255,255,.28);box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 -20px 50px rgba(0,0,0,.25)}
+[style*="min-height:300px"]{overflow:visible!important}
+[style*="background:#E9F5EC"]{background:rgba(182,242,92,.12)!important;color:var(--cream)!important;border:1px solid rgba(182,242,92,.35);backdrop-filter:blur(16px)}
+[style*="background:#E9F5EC"] span{color:var(--gold)!important}
+
+.job{padding:16px;display:flex;flex-direction:column;gap:10px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.k{font-size:12px;color:var(--muted)}
+.big{font-size:20px;font-weight:700}
+h2.sec{font-size:15px;margin:6px 0 0;display:flex;align-items:center;gap:8px}
+.cnt{background:var(--gold);color:#0B2620;border-radius:999px;font-size:12px;padding:1px 9px;font-weight:700}
+/* red-white-green theme */
+:root{--bg:#FFF8F3;--card:rgba(255,255,255,.72);--line:rgba(120,30,30,.14);--line2:rgba(120,30,30,.28);--cream:#2A1512;--muted:#7A5F59;--gold:#D62828;--glow:rgba(214,40,40,.32)}
+html,body{background:#F3E6DE!important}
+.app{background:#FFF8F3!important}
+.app::before{background:radial-gradient(42% 30% at 88% 6%,rgba(214,40,40,.20),transparent 70%),radial-gradient(45% 34% at 6% 40%,rgba(46,160,90,.22),transparent 70%),radial-gradient(40% 30% at 92% 78%,rgba(46,160,90,.18),transparent 70%),linear-gradient(160deg,#FFFFFF,#FFF3EC 60%,#F2FAF3)!important}
+.app::after{opacity:.55!important;filter:hue-rotate(-40deg) saturate(1.2) blur(2px)!important}
+.boot{background:#FFF8F3!important}
+.top,.ib,.pill,.chip{background:rgba(255,255,255,.7)!important}
+.card,.opt,.seg,.field,.qty,.chat{box-shadow:0 10px 28px rgba(160,50,40,.12),inset 0 1px 0 #fff!important}
+.pill.on,.seg button.on,.btn,.plus{background:linear-gradient(180deg,#F25C5C,#C81E1E)!important;color:#fff!important;box-shadow:0 10px 24px var(--glow),inset 0 1px 0 rgba(255,255,255,.55)!important}
+.btn.ghost{background:rgba(255,255,255,.8)!important;color:#2A1512!important;box-shadow:inset 0 1px 0 #fff!important}
+.opt.on{background:rgba(46,160,90,.12)!important;border-color:rgba(46,160,90,.65)!important;box-shadow:0 0 20px rgba(46,160,90,.18)!important}
+.badge{background:rgba(46,160,90,.15)!important;color:#1B7A43!important;border-color:rgba(46,160,90,.4)!important}
+.script{color:#1B9A55!important}
+a{color:#C81E1E}
+.bar{background:linear-gradient(0deg,rgba(255,255,255,.92),rgba(255,255,255,.55))!important}
+.plate{box-shadow:0 22px 36px rgba(120,40,30,.28),0 0 0 1px rgba(255,255,255,.8)!important}
+#heroPlate>div,#dishPlate>div{background:rgba(255,255,255,.6)!important;border-color:rgba(255,255,255,.9)!important;filter:drop-shadow(0 22px 24px rgba(120,40,30,.3))!important}
+[style*="border-radius:28px 28px 0 0"]{background:linear-gradient(180deg,rgba(255,255,255,.9),rgba(255,255,255,.7))!important;border-top:1px solid #fff!important}
+[style*="background:#E9F5EC"]{background:rgba(46,160,90,.12)!important;color:#2A1512!important;border-color:rgba(46,160,90,.4)!important}
+[style*="background:#E9F5EC"] span{color:#1B7A43!important}
+.field:focus{border-color:#2EA05A!important;box-shadow:0 0 0 3px rgba(46,160,90,.2)!important}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+<div class="boot" id="boot"><div class="spin" id="bootSpin"></div><div id="bootMsg" class="muted" style="font-size:14px;line-height:1.6">กำลังเปิด…</div></div>
+<section class="screen" id="reg">
+  <div class="top"><div style="width:44px"></div><div class="t">สมัครเป็นไรเดอร์</div><div style="width:44px"></div></div>
+  <div class="scroll" style="padding:22px 20px;display:flex;flex-direction:column;gap:16px">
+    <div><div class="script">Rider</div><h1 class="serif" style="font-size:24px;margin-top:4px">รับงานส่งอาหารในย่านของคุณ</h1>
+      <p class="muted" style="font-size:13px;margin-top:8px;line-height:1.6">ค่าส่งเป็นของไรเดอร์เต็มจำนวน ระบบไม่หักค่าธรรมเนียม ผู้ดูแลจะตรวจและอนุมัติบัญชีก่อนเริ่มรับงาน</p></div>
+    <div><label class="lab" for="rName">ชื่อที่ให้ลูกค้าเห็น</label><input id="rName" class="field" maxlength="40" placeholder="เช่น พี่สมชาย"></div>
+    <div><label class="lab" for="rPhone">เบอร์โทร</label><input id="rPhone" class="field" type="tel" inputmode="tel" maxlength="15" placeholder="08xxxxxxxx"></div>
+    <div class="err" id="regErr" role="alert"></div>
+    <button class="btn" onclick="register()">ส่งใบสมัคร</button>
+  </div>
+</section>
+<section class="screen" id="wait">
+  <div class="top"><div style="width:44px"></div><div class="t">รออนุมัติ</div><div style="width:44px"></div></div>
+  <div class="scroll" style="padding:40px 24px;text-align:center;display:flex;flex-direction:column;gap:14px;align-items:center">
+    <div class="spin"></div><h1 class="serif" style="font-size:22px">รับใบสมัครแล้ว</h1>
+    <p class="muted" style="font-size:14px;line-height:1.7">ผู้ดูแลจะอนุมัติบัญชีของคุณ เมื่อผ่านแล้วจะได้รับข้อความใน LINE หน้านี้จะอัปเดตเอง</p>
+  </div>
+</section>
+<section class="screen" id="jobs">
+  <div class="top"><div style="width:44px"></div><div class="t" id="who">ไรเดอร์</div>
+    <button class="ib" aria-label="เสียง" id="soundBtn" onclick="toggleSound()">🔔</button></div>
+  <div class="scroll" style="padding:16px 16px 30px;display:flex;flex-direction:column;gap:12px">
+    <h2 class="sec">งานของฉัน <span class="cnt" id="nMine">0</span></h2><div id="mine" style="display:flex;flex-direction:column;gap:12px"></div>
+    <h2 class="sec">งานที่รอรับ <span class="cnt" id="nOpen">0</span></h2><div id="open" style="display:flex;flex-direction:column;gap:12px"></div>
+  </div>
+</section>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+</div>
+<script>
+/*APP_CONFIG*/
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=n=>'฿'+Number(n).toLocaleString('th-TH');
+const cfg=window.APP_CONFIG||{};
+let toastT;function toast(m){const t=$('toast');t.textContent=m;t.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('show'),2400)}
+let tokenFn=async()=>'',timer,known=null,sound=localStorage.riderSound!=='0',audio,busy=false;
+async function api(path,opts={}){
+  const headers={'Content-Type':'application/json'};const tk=await tokenFn();if(tk)headers.Authorization='Bearer '+tk;
+  if(cfg.dev){let u=localStorage.devRider||new URLSearchParams(location.search).get('as');if(!u){u='rider-'+Math.random().toString(36).slice(2,8)}localStorage.devRider=u;headers['X-Dev-User']=u}
+  let r;try{r=await fetch(path,{...opts,headers})}catch(e){throw new Error('ต่ออินเทอร์เน็ตไม่ได้')}
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok){const e=new Error(j.error||('ผิดพลาด ('+r.status+')'));e.status=r.status;throw e}
+  return j;
+}
+async function initLine(){
+  if(cfg.dev&&!cfg.liffId)return;
+  if(!cfg.liffId)throw new Error('กรุณาเปิดผ่านแอป LINE');
+  await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://static.line-scdn.net/liff/edge/2/sdk.js';s.onload=ok;s.onerror=()=>no(new Error('โหลด LINE ไม่สำเร็จ'));document.head.appendChild(s)});
+  await liff.init({liffId:cfg.liffId});if(!liff.isLoggedIn()){liff.login();await new Promise(()=>{})}
+  tokenFn=async()=>liff.getAccessToken();
+}
+function show(id){document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on',s.id===id))}
+function beep(){if(!sound)return;try{audio=audio||new AudioContext();const o=audio.createOscillator(),g=audio.createGain();o.connect(g);g.connect(audio.destination);o.frequency.value=880;g.gain.value=.2;o.start();o.stop(audio.currentTime+.3)}catch(e){}if(navigator.vibrate)navigator.vibrate(200)}
+function toggleSound(){sound=!sound;localStorage.riderSound=sound?'1':'0';$('soundBtn').textContent=sound?'🔔':'🔕';toast(sound?'เปิดเสียงแจ้งงานใหม่':'ปิดเสียง')}
+async function register(){
+  $('regErr').textContent='';
+  try{await api('/api/rider/register',{method:'POST',body:JSON.stringify({name:$('rName').value,phone:$('rPhone').value})});start()}catch(e){$('regErr').textContent=e.message}
+}
+const maps=q=>'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(q);
+function openCard(j){return `<div class="card job">
+  <div class="row"><b class="big">${esc(j.shop_name)}</b><span class="gold big">${fmt(j.fee)}</span></div>
+  <div><span class="k">รับที่ร้าน</span><br>${esc(j.shop_address||'—')} ${j.shop_address?`<a href="${maps(j.shop_address)}" target="_blank" rel="noopener">แผนที่</a>`:''}</div>
+  <div><span class="k">ส่งที่</span><br>${esc(j.address)} <a href="${maps(j.address)}" target="_blank" rel="noopener">แผนที่</a></div>
+  <div class="row k"><span>${j.items} รายการ · ออเดอร์ #${esc(j.id)}</span>${j.collect?`<span class="gold">เก็บเงินสด ${fmt(j.collect)}</span>`:'<span>ชำระแล้ว</span>'}</div>
+  <button class="btn" onclick="act('${esc(j.id)}','claim')">รับงานนี้</button></div>`}
+function mineCard(j){const picked=j.dispatch==='picked';return `<div class="card job" style="border-color:rgba(182,242,92,.5)">
+  <div class="row"><b class="big">#${esc(j.id)} · ${esc(j.shop_name)}</b><span class="badge">${picked?'กำลังไปส่ง':'ไปรับอาหาร'}</span></div>
+  <div><span class="k">รับที่ร้าน</span><br>${esc(j.shop_address||'—')} ${j.shop_phone?`· <a href="tel:${esc(j.shop_phone)}">โทรร้าน</a>`:''} ${j.shop_address?`<a href="${maps(j.shop_address)}" target="_blank" rel="noopener">แผนที่</a>`:''}</div>
+  <div><span class="k">ส่งที่ ${esc(j.customer)}</span><br>${esc(j.address)} <a href="${maps(j.address)}" target="_blank" rel="noopener">แผนที่</a> · <a href="tel:${esc(j.customer_phone)}">โทรลูกค้า</a></div>
+  ${j.note?`<div class="gold" style="font-size:13px">หมายเหตุ: ${esc(j.note)}</div>`:''}
+  ${j.collect?`<div class="row"><span class="k">เก็บเงินสดจากลูกค้า</span><b class="gold big">${fmt(j.collect)}</b></div>`:'<div class="k">ลูกค้าชำระแล้ว ไม่ต้องเก็บเงิน</div>'}
+  ${j.status==='cooking'&&!picked?'<div class="k">ร้านกำลังปรุงอาหาร เมื่อได้ของแล้วกดปุ่มด้านล่าง</div>':''}
+  ${picked?`<button class="btn" onclick="act('${esc(j.id)}','deliver')">ส่งถึงลูกค้าแล้ว</button>`
+    :`<button class="btn" onclick="act('${esc(j.id)}','pickup')">รับอาหารจากร้านแล้ว</button><button class="btn ghost" style="height:44px" onclick="if(confirm('คืนงานนี้?'))act('${esc(j.id)}','release')">คืนงาน</button>`}</div>`}
+async function act(id,a){if(busy)return;busy=true;try{await api(`/api/rider/jobs/${id}/${a}`,{method:'POST'});if(a==='claim')toast('รับงานแล้ว');await refresh()}catch(e){toast(e.message);refresh()}busy=false}
+async function refresh(){
+  try{
+    const d=await api('/api/rider/jobs');
+    const ids=new Set(d.open.map(j=>j.id));
+    if(known&&[...ids].some(i=>!known.has(i)))beep();
+    known=ids;$('nOpen').textContent=d.open.length;$('nMine').textContent=d.mine.length;
+    $('open').innerHTML=d.open.length?d.open.map(openCard).join(''):'<div class="empty">ยังไม่มีงานใหม่ หน้านี้จะอัปเดตเอง</div>';
+    $('mine').innerHTML=d.mine.length?d.mine.map(mineCard).join(''):'<div class="empty">ยังไม่มีงานที่รับไว้</div>';
+  }catch(e){if(e.status===403){start()}}
+}
+async function start(){
+  clearInterval(timer);
+  try{
+    const me=await api('/api/rider/me');$('who').textContent=me.name||'ไรเดอร์';$('soundBtn').textContent=sound?'🔔':'🔕';
+    if(!me.registered){$('rName').value=me.name||'';show('reg')}
+    else if(!me.approved){show('wait');timer=setInterval(start,6000)}
+    else{show('jobs');known=null;await refresh();timer=setInterval(refresh,5000)}
+  }catch(e){bootError(e.message)}
+}
+function bootError(msg){$('boot').style.display='flex';$('bootSpin').style.display='none';$('bootMsg').innerHTML=esc(msg)+'<br><br><button class="btn" style="width:auto;padding:0 28px;height:48px" onclick="location.reload()">ลองใหม่</button>'}
+(async()=>{try{await initLine();await start();$('boot').style.display='none'}catch(e){bootError(e.message)}})();
+</script>
+</body>
+</html>

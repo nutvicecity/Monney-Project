@@ -104,6 +104,44 @@ def test_partner_admin_and_commission(env):
     assert h.gen.calls[-1] == {"text": "พาร์ทเนอร์"}
 
 
+def test_agent_earns_fixed_rate_from_the_whole_referral_chain(env):
+    client, h, sent = env
+    post_events(client, text_event("ตัวแทน เพิ่ม KRUPLOY ครูพลอย", user="UADMIN"))
+    assert "รับ 99 บาท" in texts(sent)[-1]
+    # U1 uses the agent's code; U2 uses U1's friend code; U3 uses U2's code (depth 3)
+    post_events(client, text_event("โค้ด KRUPLOY", user="U1"))
+    for friend, owner in (("U2", "U1"), ("U3", "U2")):
+        code = h.db.referral_code(owner, 7)
+        post_events(client, text_event(f"โค้ด {code}", user=friend))
+    assert all(h.db._conn.execute("SELECT agent FROM users WHERE line_user_id=?", (u,)).fetchone()[0] == "KRUPLOY"
+               for u in ("U1", "U2", "U3"))
+    for u in ("U1", "U2", "U3"):
+        h.db.add_paid_months(u, 1, 299, trial_days=7)
+    h.db.add_paid_months("U3", 1, 0, note="gift", trial_days=7)           # a free month earns nothing
+    [row] = h.db.partner_report()
+    assert (row["signups"], row["via_friends"], row["commission"], row["earned_total"], row["owed"]) == (3, 2, 297, 297, 297)
+    post_events(client, text_event("ตัวแทน จ่าย KRUPLOY 200", user="UADMIN"))
+    assert "ค้างโอน 97" in texts(sent)[-1]
+    post_events(client, text_event("ตัวแทน จ่าย KRUPLOY abc", user="UADMIN"))
+    assert "รูปแบบ" in texts(sent)[-1]
+    # a customer with no partner in the chain pays nobody
+    post_events(client, text_event("โค้ด " + h.db.referral_code("UX", 7), user="UY"))
+    h.db.add_paid_months("UY", 1, 299, trial_days=7)
+    assert h.db.partner_report()[0]["earned_total"] == 297
+
+
+def test_agent_chain_is_backfilled_for_existing_databases(tmp_path):
+    db = dbmod.Database(str(tmp_path / "o.db"))
+    db.add_partner("AGENTX", "x", 30)
+    db.apply_code("A", "AGENTX", 7, 7)
+    db.apply_code("B", db.referral_code("A", 7), 7, 7)
+    with db._lock:
+        db._conn.execute("UPDATE users SET agent = NULL")      # as if created before the column existed
+        db._conn.commit()
+    db2 = dbmod.Database(str(tmp_path / "o.db"))
+    assert [r[0] for r in db2._conn.execute("SELECT agent FROM users ORDER BY line_user_id")] == ["AGENTX", "AGENTX"]
+
+
 def set_times(h, user, trial_end=None, paid_until=None):
     h.db.get_or_create_user(user, 7)
     with h.db._lock:

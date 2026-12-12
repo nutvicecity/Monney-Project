@@ -11,6 +11,7 @@ from .niches import SELLER, Niche
 
 log = logging.getLogger(__name__)
 
+AGENT_RATE_THB = 99     # a sales agent earns this per paid 30 days from every customer in their referral chain, at any depth
 REFERRAL_BONUS_DAYS = 7  # for the new customer when they enter a code, and for the friend who invited them
 
 # "โค้ด ABC123", "code: ABC123", "รหัส abc123" anywhere in a message (e.g. a pasted invite)

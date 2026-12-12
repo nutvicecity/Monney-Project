@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>หลังร้าน · ออเดอร์</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600&family=Noto+Serif+Thai:wght@600&display=swap">
+<style>
+:root{--bg:#10261D;--card:#183428;--line:#27483A;--line2:#3D6352;--cream:#F4EDE0;--muted:#B8C2B5;--gold:#D9B36C}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--cream);font-family:'IBM Plex Sans Thai',system-ui,sans-serif;font-size:15px}
+button{font:inherit;color:inherit;cursor:pointer}
+input{font:inherit}
+.wrap{max-width:980px;margin:0 auto;padding:16px}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+h1{font-family:'Noto Serif Thai',serif;font-size:22px;margin:0;flex:1}
+.stats{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 16px}
+.stat b{display:block;font-size:20px;color:var(--gold)}
+.stat span{font-size:12px;color:var(--muted)}
+.tabs{display:flex;gap:8px;margin-bottom:14px}
+.tab{height:44px;padding:0 18px;border-radius:999px;border:1px solid var(--line2);background:none}
+.tab.on{background:var(--gold);color:var(--bg);border-color:var(--gold);font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px 16px;display:flex;flex-direction:column;gap:8px}
+.card.new{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.muted{color:var(--muted);font-size:13px}
+.gold{color:var(--gold)}
+.badge{font-size:12px;padding:3px 10px;border-radius:999px;background:#2B4A2F;color:#E6D3A6;white-space:nowrap}
+.badge.warn{background:#5A3A1E;color:#F2C894}
+.btn{height:44px;border-radius:12px;border:0;background:var(--gold);color:var(--bg);font-weight:600;padding:0 16px}
+.btn.ghost{background:none;border:1px solid var(--line2);color:var(--cream);font-weight:400}
+.btn.danger{background:none;border:1px solid #8A4A3C;color:#F2A28F;font-weight:400}
+.field{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;color:var(--cream);outline:none;width:100%}
+select.field{appearance:auto}
+input[type=date]{color-scheme:dark}
+.item{display:grid;grid-template-columns:56px 1fr 90px auto auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.login{max-width:380px;margin:18vh auto;text-align:center;display:flex;flex-direction:column;gap:12px}
+.err{color:#F2A28F;font-size:13px;min-height:18px}
+ul{margin:0;padding-left:18px}
+@media(max-width:560px){.item{grid-template-columns:56px 1fr}.ctl{grid-column:1/-1;display:grid!important;grid-template-columns:90px 1fr 1fr;gap:8px}}
+.ctl{display:contents}
+
+/* glass theme (same look as the customer app) */
+:root{--bg:#0E2A24;--card:rgba(255,255,255,.075);--line:rgba(255,255,255,.14);--line2:rgba(255,255,255,.26);--cream:#F3F7F1;--muted:#B4C6BC;--gold:#B6F25C}
+body{background:radial-gradient(40% 30% at 85% 5%,rgba(120,200,90,.30),transparent 70%),radial-gradient(45% 35% at 5% 40%,rgba(30,120,100,.40),transparent 70%),linear-gradient(160deg,#10372E,#0A211B 60%,#0D2A22);background-attachment:fixed;min-height:100vh}
+h1{font-family:'IBM Plex Sans Thai',system-ui,sans-serif;font-weight:700}
+.card,.stat,.field{backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);box-shadow:0 10px 30px rgba(0,0,0,.25),inset 0 1px 0 rgba(255,255,255,.2)}
+.card.new{box-shadow:0 0 24px rgba(182,242,92,.25),inset 0 1px 0 rgba(255,255,255,.25)}
+.btn{background:linear-gradient(180deg,#CBFA85,#9EDD42);color:#0B2620;box-shadow:0 6px 18px rgba(182,242,92,.3),inset 0 1px 0 rgba(255,255,255,.7)}
+.btn.ghost,.btn.danger{background:rgba(255,255,255,.07);box-shadow:inset 0 1px 0 rgba(255,255,255,.18)}
+.btn.danger{color:#F2A28F}.btn.ghost{color:var(--cream)}
+.tab{background:rgba(255,255,255,.06);backdrop-filter:blur(12px)}
+.tab.on{background:linear-gradient(180deg,#CBFA85,#9EDD42);color:#0B2620;box-shadow:0 6px 18px rgba(182,242,92,.3)}
+.badge{background:rgba(182,242,92,.16);color:#D8F9A8;border:1px solid rgba(182,242,92,.3)}
+.badge.warn{background:rgba(242,200,148,.14);color:#F2C894;border-color:rgba(242,200,148,.3)}
+/* red-white-green theme */
+:root{--bg:#FFF8F3;--card:rgba(255,255,255,.75);--line:rgba(120,30,30,.14);--line2:rgba(120,30,30,.28);--cream:#2A1512;--muted:#7A5F59;--gold:#C81E1E}
+body{background:radial-gradient(42% 28% at 90% 4%,rgba(214,40,40,.18),transparent 70%),radial-gradient(45% 32% at 4% 40%,rgba(46,160,90,.20),transparent 70%),linear-gradient(160deg,#FFFFFF,#FFF3EC 60%,#F2FAF3);background-attachment:fixed;color:var(--cream)}
+.card,.stat,.field{box-shadow:0 10px 26px rgba(160,50,40,.12),inset 0 1px 0 #fff}
+.card.new{box-shadow:0 0 24px rgba(214,40,40,.28),inset 0 1px 0 #fff}
+.btn,.tab.on{background:linear-gradient(180deg,#F25C5C,#C81E1E);color:#fff;box-shadow:0 6px 18px rgba(214,40,40,.32),inset 0 1px 0 rgba(255,255,255,.55)}
+.btn.ghost,.btn.danger{background:rgba(255,255,255,.85);box-shadow:inset 0 1px 0 #fff}
+.btn.danger{color:#C81E1E}.btn.ghost{color:var(--cream)}
+.tab{background:rgba(255,255,255,.7)}
+.badge{background:rgba(46,160,90,.15);color:#1B7A43;border:1px solid rgba(46,160,90,.4)}
+.badge.warn{background:rgba(214,120,20,.12);color:#B25E0A;border-color:rgba(214,120,20,.35)}
+input[type=date]{color-scheme:light}
+.err{color:#C81E1E}
+.ph{width:56px;height:56px;border-radius:14px;border:1px dashed var(--line2);display:flex;align-items:center;justify-content:center;text-align:center;font-size:10px;line-height:1.3;color:var(--muted);cursor:pointer;overflow:hidden}.ph img{width:100%;height:100%;object-fit:cover;display:block}
+</style>
+</head>
+<body>
+<script>
+/*APP_CONFIG*/
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=n=>'฿'+Number(n).toLocaleString('th-TH');
+let agentsCache=[],token=sessionStorage.shopToken||'',tab='active',timer,known=new Set(),first=true,audio,who=null,menuShop='',shopsCache=[];
+async function api(path,opts={}){
+  const r=await fetch(path,{...opts,headers:{'Content-Type':'application/json',Authorization:'Bearer '+token}});
+  const j=await r.json().catch(()=>({}));
+  if(r.status===401){logout();throw new Error('รหัสผ่านไม่ถูกต้อง')}
+  if(!r.ok)throw new Error(j.error||j.detail||('ผิดพลาด '+r.status));
+  return j;
+}
+function logout(){token='';who=null;sessionStorage.removeItem('shopToken');clearInterval(timer);render()}
+function login(){token=$('tk').value.trim();sessionStorage.shopToken=token;render()}
+function beep(){try{audio=audio||new AudioContext();const o=audio.createOscillator(),g=audio.createGain();o.connect(g);g.connect(audio.destination);o.frequency.value=880;g.gain.value=.15;o.start();o.stop(audio.currentTime+.25)}catch(e){}}
+const NEXT={new:['cooking','เริ่มปรุง'],cooking:['delivering',null],delivering:['done','เสร็จสิ้น']};
+async function callRider(id){try{await api(`/admin/food/orders/${id}/call-rider`,{method:'POST'});load()}catch(e){alert(e.message)}}
+const MID={delivery:'ออกไปส่ง',pickup:'พร้อมให้รับ',dine:'ไปเสิร์ฟ'};
+const MODE={delivery:'🛵 จัดส่ง',pickup:'🏪 รับที่ร้าน',dine:'🍽 ทานที่ร้าน'};
+const SPICE=['ไม่เผ็ด','เผ็ดน้อย','เผ็ดกลาง','เผ็ดมาก'];
+const platform=()=>who&&who.platform;
+const q=()=>platform()&&menuShop?'?shop='+encodeURIComponent(menuShop):'';
+async function setStatus(id,st){try{await api(`/admin/food/orders/${id}/status`,{method:'POST',body:JSON.stringify({status:st})});load()}catch(e){alert(e.message)}}
+function card(o){
+  const nx=NEXT[o.status];let label=nx&&(nx[1]||MID[o.mode]);
+  const viaRider=o.mode==='delivery'&&o.delivery_by==='rider';
+  const rider=o.rider?`<div class="badge" style="align-self:flex-start">🛵 ${esc(o.rider.name)} · <a style="color:inherit" href="tel:${esc(o.rider.phone)}">${esc(o.rider.phone)}</a></div>`:
+    o.dispatch==='calling'?'<div class="badge warn" style="align-self:flex-start">⏳ รอไรเดอร์รับงาน</div>':'';
+  if(viaRider&&o.status==='cooking')label=o.dispatch==='claimed'?'ไรเดอร์รับของแล้ว':'ออกไปส่งเอง';
+  const callBtn=viaRider&&o.status==='cooking'&&!o.dispatch?`<button class="btn" style="flex:1" onclick="callRider('${esc(o.id)}')">🛵 เรียกไรเดอร์</button>`:'';
+  const where=o.mode==='delivery'?`${esc(o.address)}<br>โทร <a style="color:var(--gold)" href="tel:${esc(o.phone)}">${esc(o.phone)}</a>`:o.mode==='dine'?'โต๊ะ '+esc(o.table_no):'';
+  return `<div class="card ${o.status==='new'?'new':''}">
+    <div class="row"><b>#${esc(o.id)} · ${esc(o.customer||'')}</b><span class="badge ${o.status==='awaiting_payment'?'warn':''}">${esc(o.status_label)}</span></div>
+    <div class="muted">${platform()?'🏬 '+esc(o.shop_name)+' · ':''}${MODE[o.mode]} · ${new Date(o.created_at).toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'})}</div>
+    <ul>${o.items.map(i=>`<li>${esc(i.name)} ×${i.qty} <span class="muted">(${[i.drink?'':SPICE[i.spice],...i.extras.map(e=>'+'+esc(e.label))].filter(Boolean).join(' ')})</span>${i.note?` <i class="gold">“${esc(i.note)}”</i>`:''}</li>`).join('')}</ul>
+    ${where?`<div class="muted">${where}</div>`:''}${o.note?`<div class="gold" style="font-size:13px">หมายเหตุ: ${esc(o.note)}</div>`:''}
+    <div class="row"><b class="gold">${fmt(o.total)}</b><span class="muted">${o.pay_status==='paid'?'✅ ชำระแล้ว':o.pay_status==='cod'?'💵 เก็บเงินสด':'⏳ รอชำระ'}</span></div>
+    ${rider}
+    ${nx?`<div class="row">${callBtn}<button class="btn ${callBtn?'ghost':''}" style="flex:1" onclick="setStatus('${esc(o.id)}','${nx[0]}')">${label}</button><button class="btn danger" onclick="if(confirm('ยกเลิกออเดอร์ #${esc(o.id)}?'))setStatus('${esc(o.id)}','cancelled')">ยกเลิก</button></div>`:''}
+  </div>`;
+}
+async function load(){
+  if(tab==='menu')return loadMenu();
+  if(tab==='settings')return loadSettings();
+  if(tab==='shops')return loadShops();
+  if(tab==='riders')return loadRiders();
+  if(tab==='agents')return loadAgents();
+  try{
+    const d=await api('/admin/food/orders?view='+(tab==='active'?'active':'all'));
+    $('stats').innerHTML=`<div class="stat"><b>${d.stats.active_orders}</b><span>ออเดอร์ที่กำลังทำ</span></div><div class="stat"><b>${d.stats.orders_today}</b><span>ออเดอร์วันนี้</span></div><div class="stat"><b>${fmt(d.stats.sales_today)}</b><span>ยอดขายวันนี้</span></div>`;
+    const ids=new Set(d.orders.filter(o=>o.status==='new').map(o=>o.id));
+    if(!first&&[...ids].some(i=>!known.has(i))){beep();document.title='🔔 ออเดอร์ใหม่!'}else if(!ids.size)document.title='หลังร้าน · ออเดอร์';
+    known=ids;first=false;
+    $('list').innerHTML=d.orders.length?d.orders.map(card).join(''):'<div class="muted" style="padding:30px;text-align:center">ยังไม่มีออเดอร์</div>';
+    $('err').textContent='';
+  }catch(e){$('err').textContent=e.message}
+}
+/* ---- เมนู ---- */
+async function loadMenu(){
+  try{
+    if(platform()&&!shopsCache.length)shopsCache=await api('/admin/food/shops');
+    if(platform()&&!menuShop&&shopsCache.length)menuShop=shopsCache[0].id;
+    const d=await api('/admin/food/menu'+q());$('stats').innerHTML='';
+    const picker=platform()?`<div style="grid-column:1/-1"><select class="field" onchange="menuShop=this.value;loadMenu()">${shopsCache.map(s=>`<option value="${esc(s.id)}" ${s.id===menuShop?'selected':''}>${esc(s.name)}</option>`).join('')}</select></div>`:'';
+    $('list').innerHTML=`${picker}<div style="grid-column:1/-1">${d.items.map(i=>`<div class="item">
+      <label class="ph" title="${i.img_url?'เปลี่ยนรูป':'เพิ่มรูป'}">${i.img_url?`<img src="${esc(i.img_url)}" alt="">`:'<span>📷<br>เพิ่มรูป</span>'}<input type="file" accept="image/*" hidden onchange="uploadPhoto('${esc(i.slug)}',this)"></label>
+      <div><b>${esc(i.name)}</b><div class="muted">${esc(i.category)} · ${i.active?'':'ซ่อนอยู่'}${i.img_url?` · <a style="cursor:pointer" onclick="removePhoto('${esc(i.slug)}')">ลบรูป</a>`:''}</div></div>
+      <div class="ctl">
+      <input class="field" type="number" min="0" value="${i.price}" aria-label="ราคา ${esc(i.name)}" onchange="saveItem('${esc(i.slug)}',{price:+this.value})">
+      <button class="btn ${i.available?'ghost':''}" onclick="saveItem('${esc(i.slug)}',{available:${i.available?0:1}})">${i.available?'มีของ':'หมดแล้ว'}</button>
+      <button class="btn ghost" onclick="saveItem('${esc(i.slug)}',{active:${i.active?0:1}})">${i.active?'ซ่อน':'แสดง'}</button></div></div>`).join('')||'<p class="muted">ยังไม่มีเมนู เพิ่มรายการแรกด้านล่าง</p>'}
+      <div class="item" style="grid-template-columns:1fr 1fr 90px auto"><input id="nId" class="field" placeholder="รหัส เช่น tea" maxlength="40"><input id="nName" class="field" placeholder="ชื่อเมนูใหม่"><input id="nPrice" class="field" type="number" placeholder="ราคา"><button class="btn" onclick="addItem()">เพิ่มเมนู</button></div>
+      <p class="muted">แตะที่กรอบรูปเพื่อถ่ายหรือเลือกรูปอาหาร (ระบบย่อและตัดเป็นสี่เหลี่ยมให้เอง) · ลบรูปได้ที่ลิงก์ ลบรูป ใต้ชื่อเมนู · ช่องราคาแก้ได้ทันที</p></div>`;
+    $('err').textContent='';
+  }catch(e){$('err').textContent=e.message}
+}
+function shrink(file,max=1400){return new Promise((ok,no)=>{const u=URL.createObjectURL(file),im=new Image();
+  im.onload=()=>{const k=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);
+    c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);c.toBlob(b=>b?ok(b):no(new Error('ย่อรูปไม่สำเร็จ')),'image/jpeg',.88)};
+  im.onerror=()=>{URL.revokeObjectURL(u);ok(file)};im.src=u})}   // not decodable here (e.g. HEIC): send as is, the server decides
+async function uploadPhoto(slug,input){const f=input.files[0];if(!f)return;
+  try{const body=await shrink(f);const r=await fetch('/admin/food/menu/'+slug+'/photo'+q(),{method:'POST',body,headers:{'Content-Type':'application/octet-stream',Authorization:'Bearer '+token}});
+    const j=await r.json().catch(()=>({}));if(r.status===401){logout();return}if(!r.ok)throw new Error(j.error||j.detail||('ผิดพลาด '+r.status));loadMenu()}catch(e){alert(e.message)}}
+async function removePhoto(slug){if(!confirm('ลบรูปนี้?'))return;try{await api('/admin/food/menu/'+slug+'/photo'+q(),{method:'DELETE'});loadMenu()}catch(e){alert(e.message)}}
+async function saveItem(slug,patch){try{await api('/admin/food/menu/'+slug+q(),{method:'PUT',body:JSON.stringify(patch)});loadMenu()}catch(e){alert(e.message)}}
+async function addItem(){const id=$('nId').value.trim(),name=$('nName').value.trim(),price=$('nPrice').value;if(!id||!name||price==='')return alert('กรอกรหัส ชื่อ และราคาให้ครบ');
+  try{await api('/admin/food/menu/'+id+q(),{method:'PUT',body:JSON.stringify({name,price:+price})});loadMenu()}catch(e){alert(e.message)}}
+/* ---- ตั้งค่าร้าน (ร้านแก้เองได้) ---- */
+async function loadSettings(){
+  try{
+    const sh=await api('/admin/food/shop'+q());$('stats').innerHTML='';
+    const f=(id,label,v,type='text')=>`<div><label class="muted" for="${id}">${label}</label><input id="${id}" class="field" type="${type}" value="${esc(v)}"></div>`;
+    $('list').innerHTML=`<div class="card" style="grid-column:1/-1;max-width:520px">
+      <div class="row"><b>${sh.open?'🟢 เปิดรับออเดอร์':'🔴 ปิดรับออเดอร์'}</b><button class="btn ${sh.open?'danger':''}" onclick="putShop({open:${sh.open?0:1}})">${sh.open?'ปิดร้านชั่วคราว':'เปิดร้าน'}</button></div>
+      <div style="border:1px solid var(--line2);border-radius:12px;padding:10px 12px">${planText(sh.plan)}</div>
+      ${payBox()}
+      ${referBox()}
+      ${f('sName','ชื่อร้าน',sh.name)}${f('sTag','คำโปรย',sh.tagline)}${f('sAddr','ที่อยู่ร้าน (ให้ไรเดอร์มารับของ)',sh.address)}${f('sPhone','เบอร์โทรร้าน',sh.phone,'tel')}${f('sFee','ค่าส่ง (บาท)',sh.delivery_fee,'number')}
+      <div><label class="muted" for="sBy">ใครเป็นคนส่ง</label><select id="sBy" class="field"><option value="shop" ${sh.delivery_by==='shop'?'selected':''}>ร้านส่งเอง</option><option value="rider" ${sh.delivery_by==='rider'?'selected':''}>ใช้ไรเดอร์ในระบบ (กดเรียกจากออเดอร์ได้)</option></select></div>
+      ${f('sLine','LINE userId ที่รับแจ้งออเดอร์ใหม่ (พิมพ์ “ไอดีฉัน” ในแชทร้านเพื่อดู)',sh.line_user_id)}
+      <label class="row" style="justify-content:flex-start"><input id="sCod" type="checkbox" ${sh.allow_cod?'checked':''}> รับเงินสดปลายทาง</label>
+      <label class="row" style="justify-content:flex-start;align-items:flex-start"><input id="sListed" type="checkbox" ${sh.listed?'checked':''}> <span>แสดงร้านในหน้ารวมร้าน<br><span class="muted">ถ้าปิด ลูกค้าจะเข้าได้เฉพาะจากลิงก์/QR ของร้านนี้ และไม่เห็นร้านอื่นเลย</span></span></label>
+      <div class="muted">ลิงก์ร้าน: <span style="user-select:all;color:var(--gold)">${esc(location.origin)}/food?shop=${esc(sh.id)}</span></div>
+      <button class="btn" onclick="putShop({name:$('sName').value.trim(),tagline:$('sTag').value.trim(),address:$('sAddr').value.trim(),phone:$('sPhone').value.trim(),delivery_by:$('sBy').value,delivery_fee:+$('sFee').value,line_user_id:$('sLine').value.trim(),allow_cod:$('sCod').checked?1:0,listed:$('sListed').checked?1:0})">บันทึก</button></div>`;loadPlanQr();
+    $('err').textContent='';
+  }catch(e){$('err').textContent=e.message}
+}
+async function putShop(patch){try{await api('/admin/food/shop'+q(),{method:'PUT',body:JSON.stringify(patch)});loadSettings()}catch(e){alert(e.message)}}
+const thDate=d=>d?new Date(d+'T00:00:00').toLocaleDateString('th-TH',{day:'numeric',month:'short',year:'numeric'}):'';
+function planBadge(p){
+  if(p.status==='pending')return ['ฟรี 1 เดือน · เริ่มนับเมื่อมีออเดอร์แรก','ok'];
+  if(p.status==='expired')return ['หมดอายุ '+thDate(p.until),'warn'];
+  const soon=p.days_left<=7;
+  return [(p.status==='trial'?'ทดลองฟรี ถึง ':'จ่ายถึง ')+thDate(p.until)+` (อีก ${p.days_left} วัน)`,soon?'warn':'ok'];
+}
+function planText(p){
+  const [t,c]=planBadge(p);
+  return `<div class="row"><b>แพ็กเกจ ${p.price} บาท/เดือน</b><span class="badge ${c==='warn'?'warn':''}">${t}</span></div>`+(p.status==='expired'?'<div class="muted" style="margin-top:6px">ตอนนี้ลูกค้าสั่งไม่ได้ ติดต่อผู้ดูแลเพื่อต่ออายุ</div>':p.days_left!=null&&p.days_left<=7?'<div class="muted" style="margin-top:6px">ใกล้หมดอายุ ติดต่อผู้ดูแลเพื่อต่ออายุ</div>':'');
+}
+function referBox(){
+  const r=who.refer;if(!r)return '';
+  return `<div class="card" style="margin-bottom:12px"><b>ชวนเพื่อนร้านอาหารมาใช้ระบบ</b>
+    <div class="muted" style="line-height:1.7">ส่งลิงก์นี้ให้เพื่อนที่มีร้านอาหาร เขากรอกชื่อและเบอร์ ทีมงานจะติดต่อกลับ ${r.count?`<br>ร้านที่มาจากลิงก์ของคุณ: <b style="color:var(--cream)">${r.count} ร้าน</b>`:''}</div>
+    <input class="field" readonly value="${esc(r.link)}" onclick="this.select()" style="user-select:all">
+    <button class="btn ghost" onclick="copyText('${esc(r.link)}')">คัดลอกลิงก์</button></div>`;
+}
+function copyText(t){(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>alert('คัดลอกแล้ว'),()=>prompt('คัดลอกลิงก์นี้:',t))}
+function payBox(){
+  const p=who.pay;if(!p)return '';
+  return `<div class="card" style="margin-bottom:12px"><b>ต่ออายุ ${p.price} บาท/เดือน</b>
+    <div class="muted">สแกนจ่ายผ่านแอปธนาคาร ยอด ${p.price} บาท หรือโอนพร้อมเพย์เลข <b style="color:var(--cream)">${esc(p.promptpay_id||'(ผู้ดูแลยังไม่ได้ตั้งเลข)')}</b><br>โอนแล้วกดปุ่มด้านล่างเพื่อแจ้งผู้ดูแล ระบบจะต่ออายุให้เมื่อตรวจยอดเข้าแล้ว</div>
+    ${p.qr?`<div style="background:#fff;border-radius:16px;padding:10px;align-self:center"><img class="planQr" alt="QR พร้อมเพย์ ${p.price} บาท" width="220" height="220" style="display:block;width:220px;height:220px"></div>`:''}
+    ${p.pending?'<div class="badge warn" style="align-self:flex-start">แจ้งโอนแล้ว รอผู้ดูแลตรวจยอด</div>':`<input id="payNote" class="field" placeholder="หมายเหตุ (เช่น เวลาที่โอน ชื่อบัญชีผู้โอน)"><button class="btn" onclick="notifyPaid()">✅ แจ้งโอนแล้ว</button>`}</div>`;
+}
+async function loadPlanQr(){const ims=document.querySelectorAll('.planQr');if(!ims.length)return;try{const r=await fetch('/admin/food/pay-qr.png',{headers:{Authorization:'Bearer '+token}});if(r.ok){const u=URL.createObjectURL(await r.blob());ims.forEach(i=>i.src=u)}}catch(e){}}
+async function notifyPaid(){try{await api('/admin/food/payment',{method:'POST',body:JSON.stringify({note:$('payNote').value})});who=await api('/admin/food/me');render()}catch(e){alert(e.message)}}
+async function confirmPay(id){if(!confirm('ตรวจยอดเข้าบัญชีแล้วใช่ไหม? ระบบจะต่ออายุ 30 วัน'+'\nและบันทึกส่วนแบ่งตัวแทน (ถ้ามี)'))return;
+  try{const r=await api('/admin/food/payments/'+id+'/confirm',{method:'POST'});if(r.commission)alert('บันทึกส่วนแบ่งตัวแทน ฿'+r.commission.amount+' แล้ว');loadShops()}catch(e){alert(e.message);loadShops()}}
+async function rejectPay(id){if(!confirm('ยังไม่พบยอดโอน ปฏิเสธการแจ้งนี้?'))return;
+  try{await api('/admin/food/payments/'+id+'/reject',{method:'POST'});loadShops()}catch(e){alert(e.message);loadShops()}}
+async function approveApp(id){if(!confirm('อนุมัติและสร้างร้านนี้? ร้านจะอยู่ใต้ตัวแทนคนเดียวกับร้านที่แนะนำ'))return;
+  try{const r=await api('/admin/food/applications/'+id+'/approve',{method:'POST',body:'{}'});prompt('สร้างร้านแล้ว รหัสผ่านร้าน (แสดงครั้งเดียว ส่งให้เจ้าของร้านเอง):\nรหัสร้าน: '+r.shop.id,r.password);loadShops()}catch(e){alert(e.message);loadShops()}}
+async function rejectApp(id){if(!confirm('ปฏิเสธใบสมัครนี้?'))return;
+  try{await api('/admin/food/applications/'+id+'/reject',{method:'POST'});loadShops()}catch(e){alert(e.message);loadShops()}}
+async function renew(id){const d=prompt('ต่ออายุกี่วัน? (นับต่อจากวันหมดอายุเดิม หรือวันนี้ถ้าหมดแล้ว)\nถ้าร้านมีตัวแทนขาย ระบบจะบันทึกส่วนแบ่งให้ตัวแทนทันที','30');if(!d)return;
+  try{const r=await api('/admin/food/shops/'+id+'/renew',{method:'POST',body:JSON.stringify({days:+d})});if(r.commission)alert('บันทึกส่วนแบ่งตัวแทน ฿'+r.commission.amount+' แล้ว (ถ้ากดผิด ยกเลิกได้ที่แท็บ ตัวแทนขาย)');loadShops()}catch(e){alert(e.message)}}
+async function loadAgents(){
+  try{
+    agentsCache=await api('/admin/food/agents');$('stats').innerHTML='';
+    const f=(id,ph,extra='')=>`<input id="${id}" class="field" placeholder="${ph}" ${extra}>`;
+    $('list').innerHTML=`<div style="grid-column:1/-1;display:flex;flex-direction:column;gap:12px">
+      <div class="card"><b>เพิ่มตัวแทนขาย</b>
+        ${f('naId','รหัส (a-z 0-9 -) เช่น somchai','maxlength="30"')}${f('naName','ชื่อ','maxlength="60"')}${f('naRate','ส่วนแบ่งต่อเดือน (บาท) ค่าเริ่มต้น 99','type="number" min="0" max="299"')}${f('naLine','LINE userId ของตัวแทน (ให้แจ้งเตือนเมื่อได้ส่วนแบ่ง ไม่บังคับ)','maxlength="64"')}
+        <button class="btn" onclick="addAgent()">สร้างตัวแทนและรหัสผ่าน</button><div id="newAgent"></div></div>
+      ${agentsCache.map(a=>`<div class="card"><div class="row"><b>${esc(a.name)} <span class="muted">(${esc(a.id)} · ฿${a.rate}/เดือน)</span></b><span class="badge ${a.active?'':'warn'}">${a.active?'ใช้งานอยู่':'ปิด'}</span></div>
+        <div class="muted">${a.shops} ร้าน · รับเงินแล้ว ${a.payments} ครั้ง · จ่ายไปแล้ว ${fmt(a.paid_out)}</div>
+        <div class="row"><span>ยอดค้างโอน</span><b class="gold" style="font-size:22px">${fmt(a.owed)}</b></div>
+        <div class="row" style="justify-content:flex-start;flex-wrap:wrap">
+          <button class="btn" ${a.owed?'':'disabled'} onclick="payout('${esc(a.id)}',${a.owed})">บันทึกว่าโอนแล้ว ${fmt(a.owed)}</button>
+          <button class="btn ghost" onclick="showCommissions('${esc(a.id)}')">ดูรายการ</button>
+          <button class="btn ghost" onclick="patchAgent('${esc(a.id)}',{active:${a.active?0:1}})">${a.active?'ปิด':'เปิด'}</button>
+          <button class="btn ghost" onclick="resetAgentPw('${esc(a.id)}')">รีเซ็ตรหัสผ่าน</button></div>
+        <div id="cm_${esc(a.id)}"></div></div>`).join('')||'<div class="muted" style="padding:20px">ยังไม่มีตัวแทนขาย</div>'}</div>`;
+    $('err').textContent='';
+  }catch(e){$('err').textContent=e.message}
+}
+async function addAgent(){
+  try{
+    const r=await api('/admin/food/agents',{method:'POST',body:JSON.stringify({id:$('naId').value.trim(),name:$('naName').value.trim(),rate:$('naRate').value===''?99:+$('naRate').value,line_user_id:$('naLine').value.trim()})});
+    $('newAgent').innerHTML=`<div class="card" style="border-color:var(--gold);margin-top:8px"><div style="line-height:1.8">✅ สร้างตัวแทน <b>${esc(r.agent.name)}</b> แล้ว<br>รหัสผ่านเข้าดูยอด (แสดงครั้งเดียว ส่งให้ตัวแทนเอง):<br><b class="gold" style="font-size:20px;user-select:all">${esc(r.password)}</b><br><span class="muted">เข้าที่ ${esc(location.origin)}/shop</span></div></div>`;
+  }catch(e){alert(e.message)}
+}
+async function patchAgent(id,patch){try{await api('/admin/food/agents/'+id,{method:'PUT',body:JSON.stringify(patch)});loadAgents()}catch(e){alert(e.message)}}
+async function resetAgentPw(id){if(!confirm('รีเซ็ตรหัสผ่านตัวแทนคนนี้? รหัสเดิมจะใช้ไม่ได้ทันที'))return;
+  try{const r=await api('/admin/food/agents/'+id+'/password',{method:'POST'});prompt('รหัสผ่านใหม่ (แสดงครั้งเดียว):',r.password)}catch(e){alert(e.message)}}
+async function payout(id,amount){if(!confirm('ยืนยันว่าโอนส่วนแบ่ง '+fmt(amount)+' ให้ตัวแทนแล้ว? (ระบบไม่ได้โอนเงินให้ แค่บันทึกและแจ้งตัวแทนใน LINE)'))return;
+  try{await api('/admin/food/agents/'+id+'/payout',{method:'POST'});loadAgents()}catch(e){alert(e.message)}}
+async function showCommissions(id){
+  const box=$('cm_'+id);if(box.innerHTML){box.innerHTML='';return}
+  try{const rows=await api('/admin/food/agents/'+id+'/commissions');
+    box.innerHTML=rows.map(c=>`<div class="row muted" style="padding:6px 0;border-top:1px solid var(--line)"><span>${new Date(c.created_at).toLocaleDateString('th-TH')} · ${esc(c.shop_name)} · ${c.days} วัน</span><span>${c.voided?'<s>':''}${fmt(c.amount)}${c.voided?'</s> ยกเลิก':c.paid_out?' ✅ โอนแล้ว':' <button class="btn danger" style="height:30px;padding:0 10px" onclick="voidC('+c.id+')">ยกเลิก</button>'}</span></div>`).join('')||'<div class="muted">ยังไม่มีรายการ</div>'}catch(e){alert(e.message)}}
+async function voidC(id){if(!confirm('ยกเลิกส่วนแบ่งรายการนี้? (ใช้เมื่อกดต่ออายุผิด)'))return;
+  try{await api('/admin/food/commissions/'+id+'/void',{method:'POST'});loadAgents()}catch(e){alert(e.message)}}
+async function renderAgent(){
+  const d=await api('/admin/food/agent/summary');const t=d.totals;
+  document.body.innerHTML=`<div class="wrap"><header><h1>ตัวแทนขาย · ${esc(d.agent.name)}</h1><button class="btn ghost" onclick="logout()">ออก</button></header>
+    <div class="stats"><div class="stat"><b>${fmt(t.owed)}</b><span>ยอดค้างรับ</span></div><div class="stat"><b>${fmt(t.paid_out)}</b><span>รับไปแล้ว</span></div><div class="stat"><b>${t.shops}</b><span>ร้านของฉัน</span></div></div>
+    <p class="muted">ได้ส่วนแบ่ง ${fmt(d.agent.rate)} ต่อร้านต่อเดือน ทุกครั้งที่ร้านที่คุณหามาต่ออายุ (ช่วงทดลองฟรีไม่มีส่วนแบ่ง)</p>
+    <div class="card" style="margin-bottom:12px"><b>ลิงก์หาร้านของฉัน</b><div class="muted">ร้านที่สมัครผ่านลิงก์นี้ (และร้านที่ร้านเหล่านั้นชวนต่อทุกชั้น) นับเป็นร้านของคุณทั้งหมด</div>
+      <input class="field" readonly value="${esc(d.link)}" onclick="this.select()"><button class="btn ghost" onclick="copyText('${esc(d.link)}')">คัดลอกลิงก์</button></div>
+    <h2 style="font-size:16px">ร้านของฉัน</h2><div class="grid">${d.shops.map(s=>{const [t2,c]=planBadge(s.plan);return `<div class="card"><b>${esc(s.name)}</b><span class="badge ${c==='warn'?'warn':''}" style="align-self:flex-start">${t2}</span>${s.referred_by?'<span class="muted">มาจากการบอกต่อ</span>':''}</div>`}).join('')||'<div class="muted">ยังไม่มีร้าน</div>'}</div>
+    <h2 style="font-size:16px;margin-top:18px">รายการส่วนแบ่ง</h2><div class="card">${d.commissions.map(c=>`<div class="row muted" style="padding:6px 0;border-bottom:1px solid var(--line)"><span>${new Date(c.created_at).toLocaleDateString('th-TH')} · ${esc(c.shop_name)} · ${c.days} วัน</span><span>${c.voided?'<s>'+fmt(c.amount)+'</s> ยกเลิก':fmt(c.amount)+(c.paid_out?' ✅ โอนแล้ว':' รอโอน')}</span></div>`).join('')||'<div class="muted">ยังไม่มีรายการ</div>'}</div></div>`;
+}
+async function loadRiders(){
+  try{
+    const rs=await api('/admin/food/riders');$('stats').innerHTML='';
+    $('list').innerHTML=`<div style="grid-column:1/-1;display:flex;flex-direction:column;gap:12px">
+      <div class="card"><b>กลุ่มไรเดอร์ใน LINE</b><div class="muted" style="line-height:1.7">เชิญบอทของร้านเข้ากลุ่มไรเดอร์ แล้วพิมพ์ <b class="gold">ตั้งกลุ่มไรเดอร์</b> ในกลุ่ม (ต้องพิมพ์ด้วยบัญชีแอดมิน) งานใหม่จะแจ้งในกลุ่มนั้น<br>ลิงก์สมัคร/รับงานของไรเดอร์: <span style="user-select:all;color:var(--gold)">${esc(location.origin)}/rider</span> (ใน LINE ใช้ลิงก์ของ LIFF ต่อท้ายด้วย /rider)</div></div>
+      ${rs.map(r=>`<div class="card"><div class="row"><b>${esc(r.name)} <span class="muted">${esc(r.phone)}</span></b><span class="badge ${r.approved&&r.active?'':'warn'}">${!r.approved?'รออนุมัติ':r.active?'ใช้งานอยู่':'ระงับ'}</span></div>
+        <div class="row" style="justify-content:flex-start">${r.approved?`<button class="btn ghost" onclick="patchRider('${esc(r.line_user_id)}',{active:${r.active?0:1}})">${r.active?'ระงับ':'เปิดใช้'}</button>`:`<button class="btn" onclick="patchRider('${esc(r.line_user_id)}',{approved:1})">อนุมัติ</button><button class="btn danger" onclick="patchRider('${esc(r.line_user_id)}',{active:0})">ปฏิเสธ</button>`}</div></div>`).join('')||'<div class="muted" style="padding:20px">ยังไม่มีไรเดอร์สมัคร</div>'}</div>`;
+    $('err').textContent='';
+  }catch(e){$('err').textContent=e.message}
+}
+async function patchRider(uid,patch){try{await api('/admin/food/riders/'+encodeURIComponent(uid),{method:'PUT',body:JSON.stringify(patch)});loadRiders()}catch(e){alert(e.message)}}
+/* ---- ร้านทั้งหมด (เจ้าของแพลตฟอร์มเท่านั้น) ---- */
+async function loadShops(){
+  try{
+    shopsCache=await api('/admin/food/shops');agentsCache=await api('/admin/food/agents');const pays=await api('/admin/food/payments');const apps=await api('/admin/food/applications');$('stats').innerHTML='';
+    const f=(id,ph,extra='')=>`<input id="${id}" class="field" placeholder="${ph}" ${extra}>`;
+    $('list').innerHTML=`<div style="grid-column:1/-1;display:flex;flex-direction:column;gap:12px">
+      <div class="card"><b>เพิ่มร้านใหม่</b>
+        ${f('nsId','รหัสร้าน (a-z 0-9 -) เช่น kaomankai — ใช้ในลิงก์','maxlength="30"')}${f('nsName','ชื่อร้าน','maxlength="60"')}${f('nsTag','คำโปรย (ไม่บังคับ)','maxlength="100"')}
+        <button class="btn" onclick="addShop()">สร้างร้านและรหัสผ่าน</button><div id="newShop"></div></div>
+      ${apps.length?`<div class="card" style="border-color:#8A6A2E"><b>🆕 ใบสมัครร้านใหม่ (${apps.length})</b>${apps.map(a=>`<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line);flex-wrap:wrap"><span>${esc(a.name)} · ${esc(a.phone)}<br><span class="muted">${a.ref_name?'แนะนำโดยร้าน '+esc(a.ref_name):'ลิงก์ตัวแทนโดยตรง'} · ${a.agent_id?'ตัวแทน '+esc(a.agent_name||a.agent_id):'ไม่มีตัวแทน'}${a.note?' · '+esc(a.note):''}</span></span><span><button class="btn" onclick="approveApp(${a.id})">อนุมัติ</button> <button class="btn danger" onclick="rejectApp(${a.id})">ปฏิเสธ</button></span></div>`).join('')}</div>`:''}
+      ${pays.length?`<div class="card" style="border-color:#8A6A2E"><b>💸 แจ้งโอนรอตรวจ (${pays.length})</b>${pays.map(p=>`<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line);flex-wrap:wrap"><span>${esc(p.shop_name||p.shop_id)} · ${fmt(p.amount)}${p.note?' · <span class="muted">'+esc(p.note)+'</span>':''}<br><span class="muted">${new Date(p.created_at).toLocaleString('th-TH')}</span></span><span><button class="btn" onclick="confirmPay(${p.id})">ยืนยัน + ต่ออายุ</button> <button class="btn ghost" onclick="rejectPay(${p.id})">ไม่พบยอด</button></span></div>`).join('')}</div>`:''}
+      ${shopsCache.map(s=>`<div class="card"><div class="row"><b>${esc(s.name)} <span class="muted">(${esc(s.id)})</span></b><span class="badge ${s.active&&s.open?'':'warn'}">${!s.active?'ซ่อนอยู่':s.open?'เปิด':'ปิดชั่วคราว'}</span></div>
+        <div class="muted">วันนี้ ${s.stats.orders_today} ออเดอร์ · ${fmt(s.stats.sales_today)} · ทำอยู่ ${s.stats.active_orders}</div>
+        <div style="border:1px solid var(--line2);border-radius:12px;padding:10px 12px">${planText(s.plan)}
+          <div class="row" style="justify-content:flex-start;margin-top:8px;flex-wrap:wrap"><label class="muted" for="pu_${esc(s.id)}">จ่ายถึงวันที่</label>
+            <input id="pu_${esc(s.id)}" type="date" class="field" style="width:170px" value="${esc(s.paid_until)}">
+            <button class="btn ghost" onclick="patchShop('${esc(s.id)}',{paid_until:$('pu_${esc(s.id)}').value})">บันทึกวันที่</button>
+            <button class="btn" onclick="renew('${esc(s.id)}')">+ ต่ออายุ</button></div>
+          <div class="row" style="justify-content:flex-start;margin-top:8px"><label class="muted" for="ag_${esc(s.id)}">ตัวแทนขาย</label>
+            <select id="ag_${esc(s.id)}" class="field" style="width:220px" onchange="patchShop('${esc(s.id)}',{agent_id:this.value})"><option value="">— ไม่มี —</option>${agentsCache.map(a=>`<option value="${esc(a.id)}" ${a.id===s.agent_id?'selected':''}>${esc(a.name)} (฿${a.rate}/เดือน)</option>`).join('')}</select></div></div>
+        <div class="muted">ลิงก์ร้าน: <span style="user-select:all;color:var(--gold)">${esc(location.origin)}/food?shop=${esc(s.id)}</span></div>
+        <div class="row" style="justify-content:flex-start;flex-wrap:wrap">
+          <button class="btn ghost" onclick="patchShop('${esc(s.id)}',{active:${s.active?0:1}})">${s.active?'ซ่อนร้าน':'แสดงร้าน'}</button>
+          <button class="btn ghost" onclick="patchShop('${esc(s.id)}',{online_pay:${s.online_pay?0:1}})">พร้อมเพย์ผ่านระบบ: ${s.online_pay?'เปิด':'ปิด'}</button>
+          <button class="btn ghost" onclick="resetPw('${esc(s.id)}')">รีเซ็ตรหัสผ่านร้าน</button></div></div>`).join('')}</div>`;
+    $('err').textContent='';
+  }catch(e){$('err').textContent=e.message}
+}
+async function addShop(){
+  try{
+    const r=await api('/admin/food/shops',{method:'POST',body:JSON.stringify({id:$('nsId').value.trim(),name:$('nsName').value.trim(),tagline:$('nsTag').value.trim()})});
+    $('newShop').innerHTML=`<div class="card" style="border-color:var(--gold);margin-top:8px"><div style="line-height:1.8">✅ สร้างร้าน <b>${esc(r.shop.name)}</b> แล้ว<br>รหัสผ่านเข้าหลังร้าน (แสดงครั้งเดียว จดส่งให้ร้านเลย):<br><b class="gold" style="font-size:20px;user-select:all">${esc(r.password)}</b><br><span class="muted">ลิงก์/QR หน้าร้าน: <span style="user-select:all">${esc(r.link)}</span></span></div></div>`;
+  }catch(e){alert(e.message)}
+}
+async function patchShop(id,patch){try{await api('/admin/food/shops/'+id,{method:'PUT',body:JSON.stringify(patch)});loadShops()}catch(e){alert(e.message)}}
+async function resetPw(id){if(!confirm('รีเซ็ตรหัสผ่านร้านนี้? รหัสเดิมจะใช้ไม่ได้ทันที'))return;
+  try{const r=await api('/admin/food/shops/'+id+'/password',{method:'POST'});prompt('รหัสผ่านใหม่ (แสดงครั้งเดียว) คัดลอกไปส่งให้ร้าน:',r.password)}catch(e){alert(e.message)}}
+function setTab(t){tab=t;render()}
+async function render(){
+  if(!token){document.body.innerHTML=`<div class="login"><h1>หลังร้าน ${esc((window.APP_CONFIG||{}).shop||'')}</h1><input id="tk" class="field" type="password" placeholder="รหัสผ่านร้าน" onkeydown="if(event.key==='Enter')login()"><button class="btn" onclick="login()">เข้าสู่ระบบ</button><div class="err" id="err"></div></div>`;return}
+  if(!who){try{who=await api('/admin/food/me')}catch(e){return}}
+  if(who.kind==='agent'){try{await renderAgent()}catch(e){logout()}return}
+  const title=platform()?'ผู้ดูแลระบบ · '+esc((window.APP_CONFIG||{}).shop||''):'หลังร้าน · '+esc(who.shop.name);
+  const tabs=[['active','ออเดอร์ที่กำลังทำ'],['all','ประวัติ'],['menu','เมนู'],...(platform()?[['shops','ร้านทั้งหมด'],['agents','ตัวแทนขาย'],['riders','ไรเดอร์']]:[['settings','ตั้งค่าร้าน']])];
+  document.body.innerHTML=`<div class="wrap"><header><h1>${title}</h1><button class="btn ghost" onclick="logout()">ออก</button></header>
+    ${!platform()&&who.shop.plan&&(who.shop.plan.status==='expired'||(who.shop.plan.days_left!=null&&who.shop.plan.days_left<=7))?`<div class="card" style="margin-bottom:12px;border-color:#8A6A2E">${planText(who.shop.plan)}</div>${payBox()}`:''}
+    <div class="stats" id="stats"></div>
+    <div class="tabs" style="flex-wrap:wrap">${tabs.map(([k,l])=>`<button class="tab ${tab===k?'on':''}" onclick="setTab('${k}')">${l}</button>`).join('')}</div>
+    <div class="err" id="err"></div><div class="grid" id="list"></div></div>`;
+  loadPlanQr();load();clearInterval(timer);timer=setInterval(()=>{if(tab==='active'||tab==='all')load()},5000);
+}
+render();
+</script>
+</body>
+</html>
