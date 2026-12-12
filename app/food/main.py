@@ -1,0 +1,301 @@
+"""Food-ordering server: LIFF customer app, shop dashboard, LINE bot webhook, Omise PromptPay.
+
+Run:  uvicorn app.food.main:app --port 8000
+One shop per deployment (set SHOP_NAME, LIFF_ID, ADMIN_TOKEN ... see .env.example).
+"""
+
+import asyncio
+import json
+import logging
+import re
+from contextlib import asynccontextmanager, suppress
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
+from fastapi.responses import HTMLResponse, JSONResponse
+from pydantic import BaseModel, Field
+
+from ..config import Settings, load_settings
+from ..line_api import LineClient, verify_signature
+from ..omise import OmiseClient, OmiseError
+from .db import ACTIVE, FoodDB
+from .seed import seed_demo_menu
+from .service import FoodError, FoodService, STEP_TEXT, baht, status_label
+
+log = logging.getLogger("food")
+STATIC = Path(__file__).parent / "static"
+
+
+def build_service(settings: Settings) -> FoodService:
+    db = FoodDB(settings.db_path)
+    if not db.menu(include_hidden=True):
+        seed_demo_menu(db)
+        log.info("Menu was empty: loaded the demo menu (edit it in /shop)")
+    line = LineClient(settings.line_channel_access_token)
+    omise = OmiseClient(settings.omise_secret_key) if settings.omise_enabled else None
+    if omise is None:
+        log.warning("Omise OFF (need OMISE_SECRET_KEY=skey_... and PUBLIC_BASE_URL): PromptPay checkout disabled")
+    if not settings.food_dev and not settings.liff_id:
+        log.warning("LIFF_ID is not set: customers cannot open the app from LINE")
+    return FoodService(settings, db, line, omise)
+
+
+async def reconcile_loop(svc: FoodService, every: float = 30.0) -> None:
+    while True:
+        await asyncio.sleep(every)
+        try:
+            await svc.reconcile()
+        except Exception:  # noqa: BLE001 - keep the loop alive
+            log.exception("Reconcile round failed")
+
+
+def order_view(o: dict, svc: FoodService, *, for_shop: bool = False) -> dict:
+    """What leaves the server: no internal ids (charge id, LINE user id) unless the shop needs them."""
+    steps = STEP_TEXT[o["mode"]]
+    v = {k: o[k] for k in ("id", "created_at", "mode", "address", "table_no", "phone", "note", "items", "food_total",
+                           "fee", "discount", "total", "pay_method", "pay_status", "status", "points_earned")}
+    v.update(status_label=status_label(o), steps=steps, token=o["token"] if o["status"] == "awaiting_payment" else None,
+             has_qr=bool(o["qr_uri"]) and o["status"] == "awaiting_payment")
+    if for_shop:
+        v["customer"] = o["display_name"]
+    return v
+
+
+class OrderIn(BaseModel):
+    items: list[dict] = Field(default_factory=list)
+    mode: str = ""
+    pay: str = ""
+    address: str = ""
+    table: str = ""
+    phone: str = ""
+    note: str = ""
+    use_points: bool = False
+
+
+class StatusIn(BaseModel):
+    status: str
+
+
+class ItemIn(BaseModel):
+    name: str | None = None
+    description: str | None = None
+    price: int | None = Field(default=None, ge=0, le=100000)
+    category: str | None = None
+    kind: str | None = None
+    img_url: str | None = None
+    tag: str | None = None
+    prep_min: int | None = Field(default=None, ge=0, le=240)
+    available: int | None = Field(default=None, ge=0, le=1)
+    active: int | None = Field(default=None, ge=0, le=1)
+    sort: int | None = None
+
+
+def create_app(service: FoodService | None = None) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        if app.state.svc is None:
+            app.state.svc = build_service(load_settings())
+        tasks = []
+        if app.state.svc.omise:
+            tasks.append(asyncio.create_task(reconcile_loop(app.state.svc)))
+        yield
+        for t in tasks:
+            t.cancel()
+            with suppress(asyncio.CancelledError):
+                await t
+
+    app = FastAPI(title="Food ordering", lifespan=lifespan)
+    app.state.svc = service
+
+    def get_svc(request: Request) -> FoodService:
+        return request.app.state.svc
+
+    def require_admin(request: Request, authorization: str = Header(default="")) -> None:
+        token = request.app.state.svc.s.admin_token
+        if not token or authorization != f"Bearer {token}":
+            raise HTTPException(status_code=401, detail="unauthorized")
+
+    @app.exception_handler(FoodError)
+    async def food_error(_: Request, e: FoodError):
+        return JSONResponse({"error": e.message}, status_code=e.status)
+
+    async def me(authorization: str = Header(default=""), x_dev_user: str = Header(default=""),
+                 svc: FoodService = Depends(get_svc)) -> tuple[str, str]:
+        return await svc.authenticate(authorization, x_dev_user)
+
+    # ---- pages ---------------------------------------------------------
+    def page(name: str, svc: FoodService) -> HTMLResponse:
+        cfg = json.dumps({"liffId": svc.s.liff_id, "dev": svc.s.food_dev, "shop": svc.s.shop_name})
+        html = (STATIC / name).read_text(encoding="utf-8")
+        html = html.replace("/*APP_CONFIG*/", f"window.APP_CONFIG={cfg.replace('<', chr(92) + 'u003c')};")
+        return HTMLResponse(html, headers={"Cache-Control": "no-store"})
+
+    @app.get("/", response_class=HTMLResponse)
+    @app.get("/food", response_class=HTMLResponse)
+    async def customer_app(svc: FoodService = Depends(get_svc)):
+        return page("index.html", svc)
+
+    @app.get("/shop", response_class=HTMLResponse)
+    async def shop_app(svc: FoodService = Depends(get_svc)):
+        return page("shop.html", svc)
+
+    @app.get("/health")
+    async def health():
+        return {"ok": True}
+
+    # ---- customer API --------------------------------------------------
+    @app.get("/api/food/menu")
+    async def menu(svc: FoodService = Depends(get_svc)):
+        return svc.public_menu()
+
+    @app.get("/api/food/me")
+    async def profile(who=Depends(me), svc: FoodService = Depends(get_svc)):
+        uid, name = who
+        c = svc.db.customer(uid, name)
+        last = next((o for o in svc.db.user_orders(uid, 5) if o["status"] != "cancelled"), None)
+        active = next((o for o in svc.db.user_orders(uid, 5) if o["status"] in ("awaiting_payment", *ACTIVE)), None)
+        return {"name": c["display_name"], "points": c["points"], "address": c["address"], "phone": c["phone"],
+                "last_order": order_view(last, svc) if last else None,
+                "active_order": order_view(active, svc) if active else None}
+
+    @app.post("/api/food/orders")
+    async def create_order(body: OrderIn, who=Depends(me), svc: FoodService = Depends(get_svc)):
+        uid, name = who
+        order = await svc.place_order(uid, name, body.model_dump())
+        return order_view(order, svc)
+
+    @app.get("/api/food/orders")
+    async def my_orders(who=Depends(me), svc: FoodService = Depends(get_svc)):
+        return [order_view(o, svc) for o in svc.db.user_orders(who[0])]
+
+    @app.get("/api/food/orders/{order_id}")
+    async def get_order(order_id: str, who=Depends(me), svc: FoodService = Depends(get_svc)):
+        o = svc.db.order(order_id)
+        if o is None or o["line_user_id"] != who[0]:
+            raise HTTPException(status_code=404)
+        if o["status"] == "awaiting_payment" and svc.omise:
+            try:  # works as a fallback when the webhook is slow
+                await svc.confirm_payment(o)
+            except OmiseError:
+                log.warning("Could not refresh order %s", order_id)
+            o = svc.db.order(order_id)
+        return order_view(o, svc)
+
+    @app.post("/api/food/orders/{order_id}/cancel")
+    async def cancel_my_order(order_id: str, who=Depends(me), svc: FoodService = Depends(get_svc)):
+        o = svc.db.order(order_id)
+        if o is None or o["line_user_id"] != who[0]:
+            raise HTTPException(status_code=404)
+        if o["status"] not in ("awaiting_payment", "new") or o["pay_status"] == "paid":
+            raise FoodError(409, "ออเดอร์นี้ยกเลิกเองไม่ได้ กรุณาติดต่อร้าน")
+        svc.db.cancel(order_id)
+        return order_view(svc.db.order(order_id), svc)
+
+    @app.get("/api/food/pay/{token}/qr.png")
+    async def qr_png(token: str, svc: FoodService = Depends(get_svc)):
+        """The PromptPay QR for a pending order. The token is random and only ever sent to its owner."""
+        o = svc.db.order(token=token)
+        if o is None or not o["qr_uri"] or o["status"] != "awaiting_payment" or svc.omise is None:
+            raise HTTPException(status_code=404)
+        try:
+            content, media_type = await svc.omise.download(o["qr_uri"])
+        except OmiseError:
+            raise HTTPException(status_code=502, detail="QR unavailable")
+        if media_type != "image/png":
+            from ..main import _to_png  # Omise serves the QR as SVG
+            try:
+                content = _to_png(content, media_type)
+            except Exception:  # noqa: BLE001
+                raise HTTPException(status_code=415, detail="QR format not supported")
+        return Response(content, media_type="image/png", headers={"Cache-Control": "private, max-age=300"})
+
+    @app.post("/webhooks/omise")
+    async def omise_webhook(request: Request, svc: FoodService = Depends(get_svc)):
+        if svc.omise is None:
+            raise HTTPException(status_code=404)
+        try:
+            event = json.loads(await request.body() or b"{}")
+        except ValueError:
+            raise HTTPException(status_code=400, detail="invalid json")
+        try:
+            result = await svc.handle_webhook(event)
+        except OmiseError:
+            log.exception("Omise lookup failed; asking Omise to retry")
+            raise HTTPException(status_code=502, detail="retry later")
+        return {"result": result}
+
+    # ---- shop API (Bearer ADMIN_TOKEN) ---------------------------------
+    @app.get("/admin/food/orders", dependencies=[Depends(require_admin)])
+    async def shop_orders(view: str = "active", svc: FoodService = Depends(get_svc)):
+        rows = svc.db.orders_by_status(("awaiting_payment", *ACTIVE)) if view == "active" else svc.db.recent_orders(60)
+        return {"orders": [order_view(o, svc, for_shop=True) for o in rows], "stats": svc.db.stats()}
+
+    @app.post("/admin/food/orders/{order_id}/status", dependencies=[Depends(require_admin)])
+    async def shop_set_status(order_id: str, body: StatusIn, svc: FoodService = Depends(get_svc)):
+        if body.status not in ("cooking", "delivering", "done", "cancelled"):
+            raise FoodError(400, "สถานะไม่ถูกต้อง")
+        return order_view(await svc.set_status(order_id, body.status), svc, for_shop=True)
+
+    @app.get("/admin/food/menu", dependencies=[Depends(require_admin)])
+    async def shop_menu(svc: FoodService = Depends(get_svc)):
+        return {"items": svc.db.menu(include_hidden=True), "extras": svc.db.extras(include_hidden=True)}
+
+    @app.put("/admin/food/menu/{item_id}", dependencies=[Depends(require_admin)])
+    async def shop_upsert_item(item_id: str, body: ItemIn, svc: FoodService = Depends(get_svc)):
+        if not re.fullmatch(r"[a-z0-9_-]{1,40}", item_id):
+            raise FoodError(400, "รหัสเมนูใช้ได้เฉพาะ a-z 0-9 _ -")
+        patch = {k: v for k, v in body.model_dump().items() if v is not None}
+        if svc.db.menu_item(item_id) is None and not (patch.get("name") and "price" in patch):
+            raise FoodError(400, "เมนูใหม่ต้องมีชื่อและราคา")
+        if patch.get("img_url") and not patch["img_url"].startswith("https://"):
+            raise FoodError(400, "ลิงก์รูปต้องขึ้นต้นด้วย https://")
+        return svc.db.upsert_item({"id": item_id, **patch})
+
+    # ---- LINE bot ------------------------------------------------------
+    @app.post("/callback")
+    async def callback(request: Request, svc: FoodService = Depends(get_svc)):
+        body = await request.body()
+        if not verify_signature(svc.s.line_channel_secret, body, request.headers.get("x-line-signature", "")):
+            raise HTTPException(status_code=400, detail="invalid signature")
+        for event in json.loads(body or b"{}").get("events", []):
+            try:
+                await handle_line_event(svc, event)
+            except Exception:  # noqa: BLE001 - one bad event must not fail the batch
+                log.exception("Failed to handle LINE event")
+        return {"ok": True}
+
+    return app
+
+
+def app_link(svc: FoodService) -> str:
+    return f"https://liff.line.me/{svc.s.liff_id}" if svc.s.liff_id else svc.s.public_base_url + "/food"
+
+
+async def handle_line_event(svc: FoodService, event: dict) -> None:
+    uid = (event.get("source") or {}).get("userId")
+    token = event.get("replyToken")
+    if not uid:
+        return
+    link = app_link(svc)
+    name = svc.s.shop_name
+    if event.get("type") == "follow":
+        await svc.line.send(uid, token, f"ยินดีต้อนรับสู่ {name} ค่ะ 🍽\nสั่งอาหารได้เลยที่นี่ ไม่ต้องโหลดแอป\n👉 {link}")
+        return
+    if event.get("type") != "message" or (event.get("message") or {}).get("type") != "text":
+        return
+    text = event["message"]["text"].strip()
+    if text in ("ไอดีฉัน", "ไอดี"):
+        await svc.line.send(uid, token, f"ไอดี LINE ของคุณ:\n{uid}")
+    elif any(k in text for k in ("ติดตาม", "ออเดอร์", "สถานะ")):
+        orders = svc.db.user_orders(uid, 1)
+        if not orders:
+            await svc.line.send(uid, token, f"ยังไม่มีออเดอร์ค่ะ สั่งอาหารได้ที่นี่ 👉 {link}")
+        else:
+            o = orders[0]
+            await svc.line.send(uid, token, f"ออเดอร์ #{o['id']} ({baht(o['total'])})\nสถานะ: {status_label(o)}")
+    else:
+        await svc.line.send(uid, token, f"สั่งอาหารที่ {name} ได้เลยค่ะ 👉 {link}", quick=[
+            ("สั่งอาหาร", "สั่งอาหาร"), ("ติดตามออเดอร์", "ติดตามออเดอร์")])
+
+
+app = create_app()

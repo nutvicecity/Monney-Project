@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>หลังร้าน · ออเดอร์</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600&family=Noto+Serif+Thai:wght@600&display=swap">
+<style>
+:root{--bg:#10261D;--card:#183428;--line:#27483A;--line2:#3D6352;--cream:#F4EDE0;--muted:#B8C2B5;--gold:#D9B36C}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--cream);font-family:'IBM Plex Sans Thai',system-ui,sans-serif;font-size:15px}
+button{font:inherit;color:inherit;cursor:pointer}
+input{font:inherit}
+.wrap{max-width:980px;margin:0 auto;padding:16px}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+h1{font-family:'Noto Serif Thai',serif;font-size:22px;margin:0;flex:1}
+.stats{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 16px}
+.stat b{display:block;font-size:20px;color:var(--gold)}
+.stat span{font-size:12px;color:var(--muted)}
+.tabs{display:flex;gap:8px;margin-bottom:14px}
+.tab{height:44px;padding:0 18px;border-radius:999px;border:1px solid var(--line2);background:none}
+.tab.on{background:var(--gold);color:var(--bg);border-color:var(--gold);font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px 16px;display:flex;flex-direction:column;gap:8px}
+.card.new{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.muted{color:var(--muted);font-size:13px}
+.gold{color:var(--gold)}
+.badge{font-size:12px;padding:3px 10px;border-radius:999px;background:#2B4A2F;color:#E6D3A6;white-space:nowrap}
+.badge.warn{background:#5A3A1E;color:#F2C894}
+.btn{height:44px;border-radius:12px;border:0;background:var(--gold);color:var(--bg);font-weight:600;padding:0 16px}
+.btn.ghost{background:none;border:1px solid var(--line2);color:var(--cream);font-weight:400}
+.btn.danger{background:none;border:1px solid #8A4A3C;color:#F2A28F;font-weight:400}
+.field{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;color:var(--cream);outline:none;width:100%}
+.item{display:grid;grid-template-columns:1fr 90px auto auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.login{max-width:380px;margin:18vh auto;text-align:center;display:flex;flex-direction:column;gap:12px}
+.err{color:#F2A28F;font-size:13px;min-height:18px}
+ul{margin:0;padding-left:18px}
+@media(max-width:560px){.item{grid-template-columns:1fr 80px;}}
+</style>
+</head>
+<body>
+<script>
+/*APP_CONFIG*/
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=n=>'฿'+Number(n).toLocaleString('th-TH');
+let token=sessionStorage.shopToken||'',tab='active',timer,known=new Set(),first=true,audio;
+async function api(path,opts={}){
+  const r=await fetch(path,{...opts,headers:{'Content-Type':'application/json',Authorization:'Bearer '+token}});
+  const j=await r.json().catch(()=>({}));
+  if(r.status===401){logout();throw new Error('รหัสผ่านไม่ถูกต้อง')}
+  if(!r.ok)throw new Error(j.error||j.detail||('ผิดพลาด '+r.status));
+  return j;
+}
+function logout(){token='';sessionStorage.removeItem('shopToken');clearInterval(timer);render()}
+function login(){token=$('tk').value.trim();sessionStorage.shopToken=token;render()}
+function beep(){try{audio=audio||new AudioContext();const o=audio.createOscillator(),g=audio.createGain();o.connect(g);g.connect(audio.destination);o.frequency.value=880;g.gain.value=.15;o.start();o.stop(audio.currentTime+.25)}catch(e){}}
+const NEXT={new:['cooking','เริ่มปรุง'],cooking:['delivering',null],delivering:['done','เสร็จสิ้น']};
+const MID={delivery:'ออกไปส่ง',pickup:'พร้อมให้รับ',dine:'ไปเสิร์ฟ'};
+const MODE={delivery:'🛵 จัดส่ง',pickup:'🏪 รับที่ร้าน',dine:'🍽 ทานที่ร้าน'};
+const SPICE=['ไม่เผ็ด','เผ็ดน้อย','เผ็ดกลาง','เผ็ดมาก'];
+async function setStatus(id,st){try{await api(`/admin/food/orders/${id}/status`,{method:'POST',body:JSON.stringify({status:st})});load()}catch(e){alert(e.message)}}
+function card(o){
+  const nx=NEXT[o.status];const label=nx&&(nx[1]||MID[o.mode]);
+  const where=o.mode==='delivery'?`${esc(o.address)}<br>โทร <a style="color:var(--gold)" href="tel:${esc(o.phone)}">${esc(o.phone)}</a>`:o.mode==='dine'?'โต๊ะ '+esc(o.table_no):'';
+  return `<div class="card ${o.status==='new'?'new':''}">
+    <div class="row"><b>#${esc(o.id)} · ${esc(o.customer||'')}</b><span class="badge ${o.status==='awaiting_payment'?'warn':''}">${esc(o.status_label)}</span></div>
+    <div class="muted">${MODE[o.mode]} · ${new Date(o.created_at).toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit'})}</div>
+    <ul>${o.items.map(i=>`<li>${esc(i.name)} ×${i.qty} <span class="muted">(${SPICE[i.spice]}${i.extras.map(e=>' +'+esc(e.label)).join('')})</span>${i.note?` <i class="gold">“${esc(i.note)}”</i>`:''}</li>`).join('')}</ul>
+    ${where?`<div class="muted">${where}</div>`:''}${o.note?`<div class="gold" style="font-size:13px">หมายเหตุ: ${esc(o.note)}</div>`:''}
+    <div class="row"><b class="gold">${fmt(o.total)}</b><span class="muted">${o.pay_status==='paid'?'✅ ชำระแล้ว':o.pay_status==='cod'?'💵 เก็บเงินสด':'⏳ รอชำระ'}</span></div>
+    ${nx?`<div class="row"><button class="btn" style="flex:1" onclick="setStatus('${esc(o.id)}','${nx[0]}')">${label}</button><button class="btn danger" onclick="if(confirm('ยกเลิกออเดอร์ #${esc(o.id)}?'))setStatus('${esc(o.id)}','cancelled')">ยกเลิก</button></div>`:''}
+  </div>`;
+}
+async function load(){
+  if(tab==='menu')return loadMenu();
+  try{
+    const d=await api('/admin/food/orders?view='+(tab==='active'?'active':'all'));
+    $('stats').innerHTML=`<div class="stat"><b>${d.stats.active_orders}</b><span>ออเดอร์ที่กำลังทำ</span></div><div class="stat"><b>${d.stats.orders_today}</b><span>ออเดอร์วันนี้</span></div><div class="stat"><b>${fmt(d.stats.sales_today)}</b><span>ยอดขายวันนี้</span></div>`;
+    const ids=new Set(d.orders.filter(o=>o.status==='new').map(o=>o.id));
+    if(!first&&[...ids].some(i=>!known.has(i))){beep();document.title='🔔 ออเดอร์ใหม่!'}else if(!ids.size)document.title='หลังร้าน · ออเดอร์';
+    known=ids;first=false;
+    $('list').innerHTML=d.orders.length?d.orders.map(card).join(''):'<div class="muted" style="padding:30px;text-align:center">ยังไม่มีออเดอร์</div>';
+    $('err').textContent='';
+  }catch(e){$('err').textContent=e.message}
+}
+async function loadMenu(){
+  try{
+    const d=await api('/admin/food/menu');$('stats').innerHTML='';
+    $('list').innerHTML=`<div style="grid-column:1/-1">${d.items.map(i=>`<div class="item">
+      <div><b>${esc(i.name)}</b><div class="muted">${esc(i.category)} · ${i.active?'':'ซ่อนอยู่'}</div></div>
+      <input class="field" type="number" min="0" value="${i.price}" aria-label="ราคา ${esc(i.name)}" onchange="saveItem('${esc(i.id)}',{price:+this.value})">
+      <button class="btn ${i.available?'ghost':''}" onclick="saveItem('${esc(i.id)}',{available:${i.available?0:1}})">${i.available?'มีของ':'หมดแล้ว'}</button>
+      <button class="btn ghost" onclick="saveItem('${esc(i.id)}',{active:${i.active?0:1}})">${i.active?'ซ่อน':'แสดง'}</button></div>`).join('')}
+      <div class="item" style="grid-template-columns:1fr 1fr 90px auto"><input id="nId" class="field" placeholder="รหัส เช่น tea" maxlength="40"><input id="nName" class="field" placeholder="ชื่อเมนูใหม่"><input id="nPrice" class="field" type="number" placeholder="ราคา"><button class="btn" onclick="addItem()">เพิ่มเมนู</button></div>
+      <p class="muted">ใส่รูปอาหารได้โดยเพิ่ม img_url (ลิงก์ https) ผ่าน API ส่วนช่องข้างบนแก้ราคาและสถานะหมดได้ทันที</p></div>`;
+    $('err').textContent='';
+  }catch(e){$('err').textContent=e.message}
+}
+async function saveItem(id,patch){try{await api('/admin/food/menu/'+id,{method:'PUT',body:JSON.stringify(patch)});loadMenu()}catch(e){alert(e.message)}}
+async function addItem(){const id=$('nId').value.trim(),name=$('nName').value.trim(),price=$('nPrice').value;if(!id||!name||price==='')return alert('กรอกรหัส ชื่อ และราคาให้ครบ');
+  try{await api('/admin/food/menu/'+id,{method:'PUT',body:JSON.stringify({name,price:+price})});loadMenu()}catch(e){alert(e.message)}}
+function setTab(t){tab=t;render()}
+function render(){
+  if(!token){document.body.innerHTML=`<div class="login"><h1>หลังร้าน ${esc((window.APP_CONFIG||{}).shop||'')}</h1><input id="tk" class="field" type="password" placeholder="รหัสผ่านร้าน (ADMIN_TOKEN)" onkeydown="if(event.key==='Enter')login()"><button class="btn" onclick="login()">เข้าสู่ระบบ</button><div class="err" id="err"></div></div>`;return}
+  document.body.innerHTML=`<div class="wrap"><header><h1>หลังร้าน · ${esc((window.APP_CONFIG||{}).shop||'')}</h1><button class="btn ghost" onclick="logout()">ออก</button></header>
+    <div class="stats" id="stats"></div>
+    <div class="tabs">${[['active','ออเดอร์ที่กำลังทำ'],['all','ประวัติ'],['menu','เมนู']].map(([k,l])=>`<button class="tab ${tab===k?'on':''}" onclick="setTab('${k}')">${l}</button>`).join('')}</div>
+    <div class="err" id="err"></div><div class="grid" id="list"></div></div>`;
+  load();clearInterval(timer);timer=setInterval(()=>{if(tab!=='menu')load()},5000);
+}
+render();
+</script>
+</body>
+</html>
