@@ -9,6 +9,10 @@ from .db import FoodDB
 
 DEMO_PHOTOS = Path(__file__).parent / "demo_photos"   # AI-generated demo pictures -- real shops upload their own in /shop
 
+# fingerprints of the first (illustrated) demo pictures: a dish still showing one of these gets the new photo,
+# while a picture the shop uploaded itself is never touched
+OLD_DEMO_PICS = {"6a26424d", "7aacac13", "9f4d82e5", "3cedcf31", "581ced9c", "84e6e292", "833adff6"}
+
 ITEMS = [
     dict(id="rice", name="ข้าวอบเครื่องเทศ ไก่ย่าง", price=159, category="main", kind="rice", tag="ขายดี", prep_min=15,
          description="ข้าวหอมอบเครื่องเทศ เสิร์ฟกับไก่ย่างหมักสมุนไพร มะเขือเทศคั่ว และไข่ยางมะตูม"),
@@ -70,12 +74,17 @@ def add_demo_photos(db: FoodDB, photos_dir: Path, sid: str) -> int:
     for item in db.menu(sid, include_hidden=True):
         slug = item["id"].split(".", 1)[-1]
         src = DEMO_PHOTOS / f"{slug}.jpg"
-        if item["img_url"] or not src.is_file():
+        if not src.is_file():
             continue
         name = f"{slug}-{hashlib.md5(src.read_bytes()).hexdigest()[:8]}.jpg"
+        old = item["img_url"]
+        if old and not (old.endswith(".jpg") and old.rsplit("-", 1)[-1][:-4] in OLD_DEMO_PICS) or old == f"/media/food/{sid}/{name}":
+            continue
         (photos_dir / sid).mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src, photos_dir / sid / name)
         db.upsert_item({"id": item["id"], "shop_id": sid, "img_url": f"/media/food/{sid}/{name}"})
+        if old:
+            (photos_dir / sid / old.rsplit("/", 1)[-1]).unlink(missing_ok=True)     # the replaced illustration
         n += 1
     return n
 

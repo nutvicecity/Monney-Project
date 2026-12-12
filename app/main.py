@@ -9,13 +9,14 @@ import json
 import logging
 import re
 import tempfile
+import time
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timedelta
 from pathlib import Path
 
 import anthropic
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request, Response
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from PIL import Image
 from pydantic import BaseModel
 
@@ -29,7 +30,7 @@ from .line_api import LineClient, verify_signature
 from .marketing import BANGKOK, MarketingStudio
 from .omise import OmiseClient, OmiseError
 from .payments import PaymentService
-from . import site
+from . import partner_page, site
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("bot")
@@ -153,6 +154,7 @@ def create_app(handler: BotHandler | None = None) -> FastAPI:
 
     app = FastAPI(title="LINE Sales Content Bot", lifespan=lifespan)
     app.state.handler = handler
+    partner_fails: dict[str, list[float]] = {}   # wrong-password attempts per IP
 
     def get_handler(request: Request) -> BotHandler:
         return request.app.state.handler
@@ -188,6 +190,24 @@ def create_app(handler: BotHandler | None = None) -> FastAPI:
     @app.get("/refund", response_class=HTMLResponse)
     async def refund(h: BotHandler = Depends(get_handler)):
         return site.refund(h.s)
+
+    @app.get("/partner", response_class=HTMLResponse)
+    async def partner_page_route(h: BotHandler = Depends(get_handler)):
+        return HTMLResponse(partner_page.page(h.s), headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/partner/summary")
+    async def partner_summary(request: Request, authorization: str = Header(default=""),
+                              h: BotHandler = Depends(get_handler)):
+        ip = request.client.host if request.client else ""
+        t = time.time()
+        fails = [x for x in partner_fails.get(ip, []) if t - x < 3600]
+        if len(fails) >= 20:
+            raise HTTPException(status_code=429, detail="too many attempts")
+        data = h.db.partner_summary(authorization.removeprefix("Bearer ").strip())
+        if data is None:
+            partner_fails[ip] = [*fails, t]
+            raise HTTPException(status_code=401, detail="unauthorized")
+        return JSONResponse(data, headers={"Cache-Control": "no-store"})
 
     @app.get("/health")
     async def health():
