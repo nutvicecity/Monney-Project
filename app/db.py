@@ -86,9 +86,21 @@ class Database:
             for col, ddl in (("referral_code", "TEXT"), ("referred_by", "TEXT"), ("source", "TEXT"),
                              ("reminder_stage", "INTEGER NOT NULL DEFAULT 0"),
                              ("renewal_reminded_for", "TEXT"),
-                             ("referral_rewarded", "INTEGER NOT NULL DEFAULT 0")):
+                             ("referral_rewarded", "INTEGER NOT NULL DEFAULT 0"),
+                             ("agent", "TEXT")):      # the partner at the top of this customer's referral chain
                 if col not in ucols:
                     self._conn.execute(f"ALTER TABLE users ADD COLUMN {col} {ddl}")
+            pcols = {r["name"] for r in self._conn.execute("PRAGMA table_info(partners)")}
+            for col, ddl in (("rate_thb", "INTEGER"), ("paid_thb", "INTEGER NOT NULL DEFAULT 0")):
+                if col not in pcols:   # rate_thb: fixed baht per paid 30 days; NULL = the older %-of-revenue partner
+                    self._conn.execute(f"ALTER TABLE partners ADD COLUMN {col} {ddl}")
+            self._conn.execute("UPDATE users SET agent = referred_by WHERE agent IS NULL AND referred_by IN "
+                               "(SELECT code FROM partners)")
+            while self._conn.execute(           # customers who came from a friend inherit the friend's partner
+                    "UPDATE users SET agent = (SELECT r.agent FROM users r WHERE r.referral_code = users.referred_by) "
+                    "WHERE agent IS NULL AND referred_by IS NOT NULL AND "
+                    "(SELECT r.agent FROM users r WHERE r.referral_code = users.referred_by) IS NOT NULL").rowcount:
+                pass
             self._conn.execute(
                 "CREATE UNIQUE INDEX IF NOT EXISTS users_referral_code ON users(referral_code)"
                 " WHERE referral_code IS NOT NULL"
@@ -314,10 +326,12 @@ class Database:
             kind = "friend" if owner is not None else "partner"
             trial_end = _parse(row["trial_ends_at"])
             new_end = max(trial_end, now()) + timedelta(days=bonus_days)
+            agent = code if kind == "partner" else self._conn.execute(     # a friend's customer belongs to the friend's partner
+                "SELECT agent FROM users WHERE line_user_id = ?", (owner["line_user_id"],)).fetchone()["agent"]
             self._conn.execute(
-                "UPDATE users SET referred_by = ?, trial_ends_at = ?, reminder_stage = 0,"
+                "UPDATE users SET referred_by = ?, agent = ?, trial_ends_at = ?, reminder_stage = 0,"
                 " source = COALESCE(source, ?) WHERE line_user_id = ?",
-                (code, new_end.isoformat(), "friend" if kind == "friend" else f"partner:{code}", user_id))
+                (code, agent, new_end.isoformat(), "friend" if kind == "friend" else f"partner:{code}", user_id))
             self._conn.commit()
         return f"ok_{kind}", owner["line_user_id"] if owner is not None else None
 
@@ -361,31 +375,59 @@ class Database:
             self._conn.commit()
             return cur.rowcount == 1
 
-    def add_partner(self, code: str, name: str, commission_pct: int) -> bool:
+    def add_partner(self, code: str, name: str, commission_pct: int, rate_thb: int | None = None) -> bool:
+        """rate_thb: a fixed amount per paid 30 days for every customer in the partner's whole referral chain
+        (customers, their friends, those friends' friends...). Without it the partner earns commission_pct of revenue."""
         code = code.strip().upper()
         with self._lock:
             if self._conn.execute("SELECT 1 FROM users WHERE referral_code = ?", (code,)).fetchone():
                 return False
             cur = self._conn.execute(
-                "INSERT OR IGNORE INTO partners (code, name, commission_pct, created_at) VALUES (?, ?, ?, ?)",
-                (code, name, commission_pct, now().isoformat()))
+                "INSERT OR IGNORE INTO partners (code, name, commission_pct, rate_thb, created_at) VALUES (?, ?, ?, ?, ?)",
+                (code, name, commission_pct, rate_thb, now().isoformat()))
             self._conn.commit()
             return cur.rowcount == 1
 
     def partner_report(self) -> list[dict]:
-        """Per partner: signups, paying customers now, revenue this month, commission due this month."""
+        """Per partner, counting the whole chain: signups, paying now, revenue this month, what is earned this month
+        and in total, what has been paid out, and what is still owed (fixed-rate partners)."""
         t = now()
         month_start = t.replace(day=1, hour=0, minute=0, second=0, microsecond=0).isoformat()
         with self._lock:
             rows = self._conn.execute(
-                """SELECT p.code, p.name, p.commission_pct,
-                          (SELECT COUNT(*) FROM users u WHERE u.referred_by = p.code) AS signups,
-                          (SELECT COUNT(*) FROM users u WHERE u.referred_by = p.code AND u.paid_until > ?) AS paying,
+                """SELECT p.code, p.name, p.commission_pct, p.rate_thb, p.paid_thb,
+                          (SELECT COUNT(*) FROM users u WHERE u.agent = p.code) AS signups,
+                          (SELECT COUNT(*) FROM users u WHERE u.agent = p.code AND u.referred_by != p.code) AS via_friends,
+                          (SELECT COUNT(*) FROM users u WHERE u.agent = p.code AND u.paid_until > ?) AS paying,
                           (SELECT COALESCE(SUM(pay.amount_thb), 0) FROM payments pay JOIN users u
                              ON u.line_user_id = pay.line_user_id
-                           WHERE u.referred_by = p.code AND pay.created_at >= ?) AS revenue
-                   FROM partners p ORDER BY p.created_at""", (t.isoformat(), month_start)).fetchall()
-        return [{**dict(r), "commission": r["revenue"] * r["commission_pct"] // 100} for r in rows]
+                           WHERE u.agent = p.code AND pay.created_at >= ?) AS revenue,
+                          (SELECT COALESCE(SUM(pay.months), 0) FROM payments pay JOIN users u
+                             ON u.line_user_id = pay.line_user_id
+                           WHERE u.agent = p.code AND pay.amount_thb > 0 AND pay.created_at >= ?) AS months_now,
+                          (SELECT COALESCE(SUM(pay.months), 0) FROM payments pay JOIN users u
+                             ON u.line_user_id = pay.line_user_id
+                           WHERE u.agent = p.code AND pay.amount_thb > 0) AS months_all
+                   FROM partners p ORDER BY p.created_at""", (t.isoformat(), month_start, month_start)).fetchall()
+        out = []
+        for r in rows:
+            d = dict(r)
+            if r["rate_thb"] is None:
+                d["commission"] = r["revenue"] * r["commission_pct"] // 100
+                d["earned_total"] = d["owed"] = None
+            else:
+                d["commission"] = r["months_now"] * r["rate_thb"]      # free/gifted months (amount 0) earn nothing
+                d["earned_total"] = r["months_all"] * r["rate_thb"]
+                d["owed"] = d["earned_total"] - r["paid_thb"]
+            out.append(d)
+        return out
+
+    def record_partner_payout(self, code: str, amount: int) -> bool:
+        with self._lock:
+            cur = self._conn.execute("UPDATE partners SET paid_thb = paid_thb + ? WHERE code = ? AND rate_thb IS NOT NULL",
+                                     (amount, code.strip().upper()))
+            self._conn.commit()
+            return cur.rowcount == 1
 
     def source_report(self) -> list[dict]:
         """Signups this month and paying customers now, by where customers said they came from."""
