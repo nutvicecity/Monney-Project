@@ -34,6 +34,7 @@ h1{font-family:'Noto Serif Thai',serif;font-size:22px;margin:0;flex:1}
 .btn.danger{background:none;border:1px solid #8A4A3C;color:#F2A28F;font-weight:400}
 .field{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;color:var(--cream);outline:none;width:100%}
 select.field{appearance:auto}
+input[type=date]{color-scheme:dark}
 .item{display:grid;grid-template-columns:1fr 90px auto auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
 .login{max-width:380px;margin:18vh auto;text-align:center;display:flex;flex-direction:column;gap:12px}
 .err{color:#F2A28F;font-size:13px;min-height:18px}
@@ -73,6 +74,7 @@ function logout(){token='';who=null;sessionStorage.removeItem('shopToken');clear
 function login(){token=$('tk').value.trim();sessionStorage.shopToken=token;render()}
 function beep(){try{audio=audio||new AudioContext();const o=audio.createOscillator(),g=audio.createGain();o.connect(g);g.connect(audio.destination);o.frequency.value=880;g.gain.value=.15;o.start();o.stop(audio.currentTime+.25)}catch(e){}}
 const NEXT={new:['cooking','เริ่มปรุง'],cooking:['delivering',null],delivering:['done','เสร็จสิ้น']};
+async function callRider(id){try{await api(`/admin/food/orders/${id}/call-rider`,{method:'POST'});load()}catch(e){alert(e.message)}}
 const MID={delivery:'ออกไปส่ง',pickup:'พร้อมให้รับ',dine:'ไปเสิร์ฟ'};
 const MODE={delivery:'🛵 จัดส่ง',pickup:'🏪 รับที่ร้าน',dine:'🍽 ทานที่ร้าน'};
 const SPICE=['ไม่เผ็ด','เผ็ดน้อย','เผ็ดกลาง','เผ็ดมาก'];
@@ -80,7 +82,12 @@ const platform=()=>who&&who.platform;
 const q=()=>platform()&&menuShop?'?shop='+encodeURIComponent(menuShop):'';
 async function setStatus(id,st){try{await api(`/admin/food/orders/${id}/status`,{method:'POST',body:JSON.stringify({status:st})});load()}catch(e){alert(e.message)}}
 function card(o){
-  const nx=NEXT[o.status];const label=nx&&(nx[1]||MID[o.mode]);
+  const nx=NEXT[o.status];let label=nx&&(nx[1]||MID[o.mode]);
+  const viaRider=o.mode==='delivery'&&o.delivery_by==='rider';
+  const rider=o.rider?`<div class="badge" style="align-self:flex-start">🛵 ${esc(o.rider.name)} · <a style="color:inherit" href="tel:${esc(o.rider.phone)}">${esc(o.rider.phone)}</a></div>`:
+    o.dispatch==='calling'?'<div class="badge warn" style="align-self:flex-start">⏳ รอไรเดอร์รับงาน</div>':'';
+  if(viaRider&&o.status==='cooking')label=o.dispatch==='claimed'?'ไรเดอร์รับของแล้ว':'ออกไปส่งเอง';
+  const callBtn=viaRider&&o.status==='cooking'&&!o.dispatch?`<button class="btn" style="flex:1" onclick="callRider('${esc(o.id)}')">🛵 เรียกไรเดอร์</button>`:'';
   const where=o.mode==='delivery'?`${esc(o.address)}<br>โทร <a style="color:var(--gold)" href="tel:${esc(o.phone)}">${esc(o.phone)}</a>`:o.mode==='dine'?'โต๊ะ '+esc(o.table_no):'';
   return `<div class="card ${o.status==='new'?'new':''}">
     <div class="row"><b>#${esc(o.id)} · ${esc(o.customer||'')}</b><span class="badge ${o.status==='awaiting_payment'?'warn':''}">${esc(o.status_label)}</span></div>
@@ -88,13 +95,15 @@ function card(o){
     <ul>${o.items.map(i=>`<li>${esc(i.name)} ×${i.qty} <span class="muted">(${SPICE[i.spice]}${i.extras.map(e=>' +'+esc(e.label)).join('')})</span>${i.note?` <i class="gold">“${esc(i.note)}”</i>`:''}</li>`).join('')}</ul>
     ${where?`<div class="muted">${where}</div>`:''}${o.note?`<div class="gold" style="font-size:13px">หมายเหตุ: ${esc(o.note)}</div>`:''}
     <div class="row"><b class="gold">${fmt(o.total)}</b><span class="muted">${o.pay_status==='paid'?'✅ ชำระแล้ว':o.pay_status==='cod'?'💵 เก็บเงินสด':'⏳ รอชำระ'}</span></div>
-    ${nx?`<div class="row"><button class="btn" style="flex:1" onclick="setStatus('${esc(o.id)}','${nx[0]}')">${label}</button><button class="btn danger" onclick="if(confirm('ยกเลิกออเดอร์ #${esc(o.id)}?'))setStatus('${esc(o.id)}','cancelled')">ยกเลิก</button></div>`:''}
+    ${rider}
+    ${nx?`<div class="row">${callBtn}<button class="btn ${callBtn?'ghost':''}" style="flex:1" onclick="setStatus('${esc(o.id)}','${nx[0]}')">${label}</button><button class="btn danger" onclick="if(confirm('ยกเลิกออเดอร์ #${esc(o.id)}?'))setStatus('${esc(o.id)}','cancelled')">ยกเลิก</button></div>`:''}
   </div>`;
 }
 async function load(){
   if(tab==='menu')return loadMenu();
   if(tab==='settings')return loadSettings();
   if(tab==='shops')return loadShops();
+  if(tab==='riders')return loadRiders();
   try{
     const d=await api('/admin/food/orders?view='+(tab==='active'?'active':'all'));
     $('stats').innerHTML=`<div class="stat"><b>${d.stats.active_orders}</b><span>ออเดอร์ที่กำลังทำ</span></div><div class="stat"><b>${d.stats.orders_today}</b><span>ออเดอร์วันนี้</span></div><div class="stat"><b>${fmt(d.stats.sales_today)}</b><span>ยอดขายวันนี้</span></div>`;
@@ -132,16 +141,42 @@ async function loadSettings(){
     const f=(id,label,v,type='text')=>`<div><label class="muted" for="${id}">${label}</label><input id="${id}" class="field" type="${type}" value="${esc(v)}"></div>`;
     $('list').innerHTML=`<div class="card" style="grid-column:1/-1;max-width:520px">
       <div class="row"><b>${sh.open?'🟢 เปิดรับออเดอร์':'🔴 ปิดรับออเดอร์'}</b><button class="btn ${sh.open?'danger':''}" onclick="putShop({open:${sh.open?0:1}})">${sh.open?'ปิดร้านชั่วคราว':'เปิดร้าน'}</button></div>
-      ${f('sName','ชื่อร้าน',sh.name)}${f('sTag','คำโปรย',sh.tagline)}${f('sFee','ค่าส่ง (บาท)',sh.delivery_fee,'number')}
+      <div style="border:1px solid var(--line2);border-radius:12px;padding:10px 12px">${planText(sh.plan)}</div>
+      ${f('sName','ชื่อร้าน',sh.name)}${f('sTag','คำโปรย',sh.tagline)}${f('sAddr','ที่อยู่ร้าน (ให้ไรเดอร์มารับของ)',sh.address)}${f('sPhone','เบอร์โทรร้าน',sh.phone,'tel')}${f('sFee','ค่าส่ง (บาท)',sh.delivery_fee,'number')}
+      <div><label class="muted" for="sBy">ใครเป็นคนส่ง</label><select id="sBy" class="field"><option value="shop" ${sh.delivery_by==='shop'?'selected':''}>ร้านส่งเอง</option><option value="rider" ${sh.delivery_by==='rider'?'selected':''}>ใช้ไรเดอร์ในระบบ (กดเรียกจากออเดอร์ได้)</option></select></div>
       ${f('sLine','LINE userId ที่รับแจ้งออเดอร์ใหม่ (พิมพ์ “ไอดีฉัน” ในแชทร้านเพื่อดู)',sh.line_user_id)}
       <label class="row" style="justify-content:flex-start"><input id="sCod" type="checkbox" ${sh.allow_cod?'checked':''}> รับเงินสดปลายทาง</label>
       <label class="row" style="justify-content:flex-start;align-items:flex-start"><input id="sListed" type="checkbox" ${sh.listed?'checked':''}> <span>แสดงร้านในหน้ารวมร้าน<br><span class="muted">ถ้าปิด ลูกค้าจะเข้าได้เฉพาะจากลิงก์/QR ของร้านนี้ และไม่เห็นร้านอื่นเลย</span></span></label>
       <div class="muted">ลิงก์ร้าน: <span style="user-select:all;color:var(--gold)">${esc(location.origin)}/food?shop=${esc(sh.id)}</span></div>
-      <button class="btn" onclick="putShop({name:$('sName').value.trim(),tagline:$('sTag').value.trim(),delivery_fee:+$('sFee').value,line_user_id:$('sLine').value.trim(),allow_cod:$('sCod').checked?1:0,listed:$('sListed').checked?1:0})">บันทึก</button></div>`;
+      <button class="btn" onclick="putShop({name:$('sName').value.trim(),tagline:$('sTag').value.trim(),address:$('sAddr').value.trim(),phone:$('sPhone').value.trim(),delivery_by:$('sBy').value,delivery_fee:+$('sFee').value,line_user_id:$('sLine').value.trim(),allow_cod:$('sCod').checked?1:0,listed:$('sListed').checked?1:0})">บันทึก</button></div>`;
     $('err').textContent='';
   }catch(e){$('err').textContent=e.message}
 }
 async function putShop(patch){try{await api('/admin/food/shop'+q(),{method:'PUT',body:JSON.stringify(patch)});loadSettings()}catch(e){alert(e.message)}}
+const thDate=d=>d?new Date(d+'T00:00:00').toLocaleDateString('th-TH',{day:'numeric',month:'short',year:'numeric'}):'';
+function planBadge(p){
+  if(p.status==='pending')return ['ฟรี 1 เดือน · เริ่มนับเมื่อมีออเดอร์แรก','ok'];
+  if(p.status==='expired')return ['หมดอายุ '+thDate(p.until),'warn'];
+  const soon=p.days_left<=7;
+  return [(p.status==='trial'?'ทดลองฟรี ถึง ':'จ่ายถึง ')+thDate(p.until)+` (อีก ${p.days_left} วัน)`,soon?'warn':'ok'];
+}
+function planText(p){
+  const [t,c]=planBadge(p);
+  return `<div class="row"><b>แพ็กเกจ ${p.price} บาท/เดือน</b><span class="badge ${c==='warn'?'warn':''}">${t}</span></div>`+(p.status==='expired'?'<div class="muted" style="margin-top:6px">ตอนนี้ลูกค้าสั่งไม่ได้ ติดต่อผู้ดูแลเพื่อต่ออายุ</div>':p.days_left!=null&&p.days_left<=7?'<div class="muted" style="margin-top:6px">ใกล้หมดอายุ ติดต่อผู้ดูแลเพื่อต่ออายุ</div>':'');
+}
+async function renew(id){const d=prompt('ต่ออายุกี่วัน? (นับต่อจากวันหมดอายุเดิม หรือวันนี้ถ้าหมดแล้ว)','30');if(!d)return;
+  try{await api('/admin/food/shops/'+id+'/renew',{method:'POST',body:JSON.stringify({days:+d})});loadShops()}catch(e){alert(e.message)}}
+async function loadRiders(){
+  try{
+    const rs=await api('/admin/food/riders');$('stats').innerHTML='';
+    $('list').innerHTML=`<div style="grid-column:1/-1;display:flex;flex-direction:column;gap:12px">
+      <div class="card"><b>กลุ่มไรเดอร์ใน LINE</b><div class="muted" style="line-height:1.7">เชิญบอทของร้านเข้ากลุ่มไรเดอร์ แล้วพิมพ์ <b class="gold">ตั้งกลุ่มไรเดอร์</b> ในกลุ่ม (ต้องพิมพ์ด้วยบัญชีแอดมิน) งานใหม่จะแจ้งในกลุ่มนั้น<br>ลิงก์สมัคร/รับงานของไรเดอร์: <span style="user-select:all;color:var(--gold)">${esc(location.origin)}/rider</span> (ใน LINE ใช้ลิงก์ของ LIFF ต่อท้ายด้วย /rider)</div></div>
+      ${rs.map(r=>`<div class="card"><div class="row"><b>${esc(r.name)} <span class="muted">${esc(r.phone)}</span></b><span class="badge ${r.approved&&r.active?'':'warn'}">${!r.approved?'รออนุมัติ':r.active?'ใช้งานอยู่':'ระงับ'}</span></div>
+        <div class="row" style="justify-content:flex-start">${r.approved?`<button class="btn ghost" onclick="patchRider('${esc(r.line_user_id)}',{active:${r.active?0:1}})">${r.active?'ระงับ':'เปิดใช้'}</button>`:`<button class="btn" onclick="patchRider('${esc(r.line_user_id)}',{approved:1})">อนุมัติ</button><button class="btn danger" onclick="patchRider('${esc(r.line_user_id)}',{active:0})">ปฏิเสธ</button>`}</div></div>`).join('')||'<div class="muted" style="padding:20px">ยังไม่มีไรเดอร์สมัคร</div>'}</div>`;
+    $('err').textContent='';
+  }catch(e){$('err').textContent=e.message}
+}
+async function patchRider(uid,patch){try{await api('/admin/food/riders/'+encodeURIComponent(uid),{method:'PUT',body:JSON.stringify(patch)});loadRiders()}catch(e){alert(e.message)}}
 /* ---- ร้านทั้งหมด (เจ้าของแพลตฟอร์มเท่านั้น) ---- */
 async function loadShops(){
   try{
@@ -153,6 +188,11 @@ async function loadShops(){
         <button class="btn" onclick="addShop()">สร้างร้านและรหัสผ่าน</button><div id="newShop"></div></div>
       ${shopsCache.map(s=>`<div class="card"><div class="row"><b>${esc(s.name)} <span class="muted">(${esc(s.id)})</span></b><span class="badge ${s.active&&s.open?'':'warn'}">${!s.active?'ซ่อนอยู่':s.open?'เปิด':'ปิดชั่วคราว'}</span></div>
         <div class="muted">วันนี้ ${s.stats.orders_today} ออเดอร์ · ${fmt(s.stats.sales_today)} · ทำอยู่ ${s.stats.active_orders}</div>
+        <div style="border:1px solid var(--line2);border-radius:12px;padding:10px 12px">${planText(s.plan)}
+          <div class="row" style="justify-content:flex-start;margin-top:8px;flex-wrap:wrap"><label class="muted" for="pu_${esc(s.id)}">จ่ายถึงวันที่</label>
+            <input id="pu_${esc(s.id)}" type="date" class="field" style="width:170px" value="${esc(s.paid_until)}">
+            <button class="btn ghost" onclick="patchShop('${esc(s.id)}',{paid_until:$('pu_${esc(s.id)}').value})">บันทึกวันที่</button>
+            <button class="btn" onclick="renew('${esc(s.id)}')">+ ต่ออายุ</button></div></div>
         <div class="muted">ลิงก์ร้าน: <span style="user-select:all;color:var(--gold)">${esc(location.origin)}/food?shop=${esc(s.id)}</span></div>
         <div class="row" style="justify-content:flex-start;flex-wrap:wrap">
           <button class="btn ghost" onclick="patchShop('${esc(s.id)}',{active:${s.active?0:1}})">${s.active?'ซ่อนร้าน':'แสดงร้าน'}</button>
@@ -175,8 +215,9 @@ async function render(){
   if(!token){document.body.innerHTML=`<div class="login"><h1>หลังร้าน ${esc((window.APP_CONFIG||{}).shop||'')}</h1><input id="tk" class="field" type="password" placeholder="รหัสผ่านร้าน" onkeydown="if(event.key==='Enter')login()"><button class="btn" onclick="login()">เข้าสู่ระบบ</button><div class="err" id="err"></div></div>`;return}
   if(!who){try{who=await api('/admin/food/me')}catch(e){return}}
   const title=platform()?'ผู้ดูแลระบบ · '+esc((window.APP_CONFIG||{}).shop||''):'หลังร้าน · '+esc(who.shop.name);
-  const tabs=[['active','ออเดอร์ที่กำลังทำ'],['all','ประวัติ'],['menu','เมนู'],...(platform()?[['shops','ร้านทั้งหมด']]:[['settings','ตั้งค่าร้าน']])];
+  const tabs=[['active','ออเดอร์ที่กำลังทำ'],['all','ประวัติ'],['menu','เมนู'],...(platform()?[['shops','ร้านทั้งหมด'],['riders','ไรเดอร์']]:[['settings','ตั้งค่าร้าน']])];
   document.body.innerHTML=`<div class="wrap"><header><h1>${title}</h1><button class="btn ghost" onclick="logout()">ออก</button></header>
+    ${!platform()&&who.shop.plan&&(who.shop.plan.status==='expired'||(who.shop.plan.days_left!=null&&who.shop.plan.days_left<=7))?`<div class="card" style="margin-bottom:12px;border-color:#8A6A2E">${planText(who.shop.plan)}</div>`:''}
     <div class="stats" id="stats"></div>
     <div class="tabs" style="flex-wrap:wrap">${tabs.map(([k,l])=>`<button class="tab ${tab===k?'on':''}" onclick="setTab('${k}')">${l}</button>`).join('')}</div>
     <div class="err" id="err"></div><div class="grid" id="list"></div></div>`;

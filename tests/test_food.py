@@ -452,3 +452,227 @@ def test_upgrading_a_one_shop_database_keeps_menu_and_orders(tmp_path):
     assert svc.db.shop("main")["name"] == "ร้านเดิม" and svc.db.shop("main")["line_user_id"] == "UADMIN"
     build_service(settings(db_path=path))  # starting again must not duplicate or re-prefix anything
     assert [i["id"] for i in FoodDB(path).menu("main")] == ["main.rice"]
+
+
+# ---- subscription: free month from the first order, paid-until date, expiry -----------------
+from datetime import date, timedelta  # noqa: E402
+
+from app.food.db import today_th  # noqa: E402
+
+
+def ymd(days: int) -> str:
+    return (today_th() + timedelta(days=days)).isoformat()
+
+
+def test_free_month_starts_with_the_first_order_not_at_signup(env):
+    client, svc, *_ = env
+    _, noodle = make_shop(client, "noodle", "ก๋วยเตี๋ยว")
+    plan = client.get("/admin/food/shop", headers=noodle).json()["plan"]
+    assert plan["status"] == "pending" and plan["until"] == "" and plan["price"] == 299
+    body = order_body(shop="noodle", items=[{"id": "noodle.soup", "qty": 1}])
+    assert client.post("/api/food/orders", json=body, headers=U1).status_code == 200
+    plan = client.get("/admin/food/shop", headers=noodle).json()["plan"]
+    assert plan["status"] == "trial" and plan["until"] == ymd(30) and plan["days_left"] == 30
+    client.post("/api/food/orders", json=body, headers=U1)
+    assert client.get("/admin/food/shop", headers=noodle).json()["plan"]["until"] == ymd(30)  # only the first counts
+
+
+def test_expired_shop_stops_taking_orders_and_leaves_the_list(env):
+    client, svc, *_ = env
+    _, noodle = make_shop(client, "noodle", "ก๋วยเตี๋ยว")
+    r = client.put("/admin/food/shops/noodle", json={"paid_until": ymd(-1), "plan_kind": "trial"}, headers=ADMIN)
+    assert r.json()["plan"]["status"] == "expired"
+    body = order_body(shop="noodle", items=[{"id": "noodle.soup", "qty": 1}])
+    assert client.post("/api/food/orders", json=body, headers=U1).status_code == 409
+    assert [x["id"] for x in client.get("/api/food/shops").json()] == ["main"]
+    assert client.get("/api/food/menu?shop=noodle").json()["shop"]["open"] is False
+    assert client.get("/admin/food/orders", headers=noodle).status_code == 200   # can still log in and finish orders
+
+
+def test_renew_adds_30_days_from_today_or_from_the_end_date(env):
+    client, svc, *_ = env
+    make_shop(client, "noodle", "ก๋วยเตี๋ยว")
+    client.put("/admin/food/shops/noodle", json={"paid_until": ymd(-5)}, headers=ADMIN)
+    r = client.post("/admin/food/shops/noodle/renew", headers=ADMIN).json()
+    assert r["paid_until"] == ymd(30) and r["plan"]["status"] == "paid"
+    assert client.post("/admin/food/shops/noodle/renew", json={"days": 30}, headers=ADMIN).json()["paid_until"] == ymd(60)
+    assert client.post("/admin/food/shops/ghost/renew", headers=ADMIN).status_code == 404
+    assert client.put("/admin/food/shops/noodle", json={"paid_until": "soon"}, headers=ADMIN).status_code == 422
+
+
+def test_shops_cannot_set_their_own_plan(env):
+    client, *_ = env
+    _, noodle = make_shop(client, "noodle", "ก๋วยเตี๋ยว")
+    client.put("/admin/food/shop", json={"paid_until": ymd(999)}, headers=noodle)   # silently ignored field
+    assert client.get("/admin/food/shop", headers=noodle).json()["plan"]["status"] == "pending"
+    assert client.post("/admin/food/shops/noodle/renew", headers=noodle).status_code == 403
+
+
+def test_reminders_go_out_once_a_week_before_and_once_at_the_end(env):
+    client, svc, fake, sent = env
+    make_shop(client, "noodle", "ก๋วยเตี๋ยว", line_user_id="UNOODLE")
+    client.put("/admin/food/shops/noodle", json={"paid_until": ymd(5), "plan_kind": "trial"}, headers=ADMIN)
+    asyncio.run(svc.maintenance()); asyncio.run(svc.maintenance())
+    soon = texts(sent, "UNOODLE")
+    assert len(soon) == 1 and "อีก 5 วัน" in soon[0] and "299" in soon[0]
+    assert len(texts(sent, "UADMIN")) == 1                       # the platform owner hears about it too
+    client.put("/admin/food/shops/noodle", json={"paid_until": ymd(-1)}, headers=ADMIN)
+    asyncio.run(svc.maintenance()); asyncio.run(svc.maintenance())
+    assert len([t for t in texts(sent, "UNOODLE") if "หมดอายุ" in t]) == 1
+    client.post("/admin/food/shops/noodle/renew", headers=ADMIN)     # renewing re-arms the reminders
+    client.put("/admin/food/shops/noodle", json={"paid_until": ymd(3)}, headers=ADMIN)
+    asyncio.run(svc.maintenance())
+    assert len([t for t in texts(sent, "UNOODLE") if "อีก 3 วัน" in t]) == 1
+
+
+# ---- riders -----------------------------------------------------------------
+R1, R2 = {"X-Dev-User": "R1"}, {"X-Dev-User": "R2"}
+
+
+def delivery_order(client, headers=U1, **kw):
+    body = order_body(mode="delivery", address="99/1 ถนนสุขุมวิท", phone="0812345678", **kw)
+    r = client.post("/api/food/orders", json=body, headers=headers)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def setup_rider_shop(client):
+    client.put("/admin/food/shop?shop=main", json={"delivery_by": "rider", "address": "ตลาดสด ซอย 5", "phone": "021112222"},
+               headers=ADMIN)
+
+
+def approved_rider(client, headers, name="สมชาย", phone="0899999999"):
+    uid = headers["X-Dev-User"]
+    assert client.post("/api/rider/register", json={"name": name, "phone": phone}, headers=headers).status_code == 200
+    assert client.put(f"/admin/food/riders/{uid}", json={"approved": 1}, headers=ADMIN).status_code == 200
+
+
+def test_rider_must_register_and_be_approved_before_seeing_jobs(env):
+    client, svc, fake, sent = env
+    assert client.get("/api/rider/jobs", headers=R1).status_code == 403
+    assert client.get("/api/rider/me", headers=R1).json()["registered"] is False
+    assert client.post("/api/rider/register", json={"name": "x", "phone": "1"}, headers=R1).status_code == 400
+    r = client.post("/api/rider/register", json={"name": "สมชาย", "phone": "089-999-9999"}, headers=R1)
+    assert r.json() == {"registered": True, "approved": False}
+    assert any("สมัครใหม่" in t for t in texts(sent, "UADMIN"))
+    assert client.get("/api/rider/jobs", headers=R1).status_code == 403      # pending approval
+    assert client.get("/admin/food/riders", headers=ADMIN).json()[0]["phone"] == "0899999999"
+    client.put("/admin/food/riders/R1", json={"approved": 1}, headers=ADMIN)
+    assert any("อนุมัติแล้ว" in t for t in texts(sent, "R1"))
+    assert client.get("/api/rider/jobs", headers=R1).json() == {"open": [], "mine": []}
+    assert client.get("/admin/food/riders", headers={"Authorization": "Bearer nope"}).status_code == 401
+
+
+def test_delivery_runs_from_shop_call_to_rider_handoff_to_done(env):
+    client, svc, fake, sent = env
+    setup_rider_shop(client)
+    approved_rider(client, R1)
+    o = delivery_order(client)
+    assert client.post(f"/admin/food/orders/{o['id']}/call-rider", headers=ADMIN).status_code == 409   # not cooking yet
+    client.post(f"/admin/food/orders/{o['id']}/status", json={"status": "cooking"}, headers=ADMIN)
+    r = client.post(f"/admin/food/orders/{o['id']}/call-rider", headers=ADMIN)
+    assert r.status_code == 200 and r.json()["dispatch"] == "calling"
+    assert client.post(f"/admin/food/orders/{o['id']}/call-rider", headers=ADMIN).status_code == 409  # only once
+
+    job = client.get("/api/rider/jobs", headers=R1).json()["open"][0]
+    assert job["id"] == o["id"] and job["shop_address"] == "ตลาดสด ซอย 5" and job["collect"] == 582
+    assert "customer_phone" not in job and "phone" not in job                # no phone before claiming
+
+    assert client.post(f"/api/rider/jobs/{o['id']}/claim", headers=R1).status_code == 200
+    mine = client.get("/api/rider/jobs", headers=R1).json()
+    assert mine["open"] == [] and mine["mine"][0]["customer_phone"] == "0812345678"
+    assert any("สมชาย" in t and "0899999999" in t for t in texts(sent, "U1"))      # customer is told who is coming
+    assert client.get(f"/api/food/orders/{o['id']}", headers=U1).json()["rider"] == {"name": "สมชาย", "phone": "0899999999"}
+    shop_view = client.get("/admin/food/orders", headers=ADMIN).json()["orders"][0]
+    assert shop_view["rider"]["name"] == "สมชาย" and shop_view["dispatch"] == "claimed"
+
+    assert client.post(f"/api/rider/jobs/{o['id']}/deliver", headers=R1).status_code == 409   # must pick up first
+    assert client.post(f"/api/rider/jobs/{o['id']}/pickup", headers=R1).status_code == 200
+    assert svc.db.order(o["id"])["status"] == "delivering"
+    assert any("ไรเดอร์กำลังไปส่ง" in t for t in texts(sent, "U1"))
+    assert client.post(f"/api/rider/jobs/{o['id']}/deliver", headers=R1).status_code == 200
+    done = svc.db.order(o["id"])
+    assert done["status"] == "done" and done["pay_status"] == "paid" and done["points_earned"] == 58
+    assert client.get("/api/rider/jobs", headers=R1).json()["mine"] == []
+
+
+def test_only_one_rider_wins_a_job_and_a_rider_can_hand_it_back(env):
+    client, svc, fake, sent = env
+    setup_rider_shop(client)
+    approved_rider(client, R1); approved_rider(client, R2, name="สมหญิง", phone="0888888888")
+    o = delivery_order(client)
+    client.post(f"/admin/food/orders/{o['id']}/status", json={"status": "cooking"}, headers=ADMIN)
+    client.post(f"/admin/food/orders/{o['id']}/call-rider", headers=ADMIN)
+    assert client.post(f"/api/rider/jobs/{o['id']}/claim", headers=R1).status_code == 200
+    r = client.post(f"/api/rider/jobs/{o['id']}/claim", headers=R2)
+    assert r.status_code == 409 and "คนอื่นรับ" in r.json()["error"]
+    assert client.post(f"/api/rider/jobs/{o['id']}/pickup", headers=R2).status_code == 409   # not R2's job
+    assert client.post(f"/api/rider/jobs/{o['id']}/release", headers=R2).status_code == 409
+    assert client.post(f"/api/rider/jobs/{o['id']}/release", headers=R1).status_code == 200
+    assert client.get("/api/rider/jobs", headers=R2).json()["open"][0]["id"] == o["id"]
+    assert client.post(f"/api/rider/jobs/{o['id']}/claim", headers=R2).status_code == 200
+    assert svc.db.order(o["id"])["rider_id"] == "R2"
+    client.post(f"/api/rider/jobs/{o['id']}/pickup", headers=R2)
+    assert client.post(f"/api/rider/jobs/{o['id']}/release", headers=R2).status_code == 409   # too late: food is out
+
+
+def test_rider_is_limited_to_two_jobs_and_cancelled_orders_vanish(env):
+    client, svc, fake, sent = env
+    setup_rider_shop(client)
+    approved_rider(client, R1)
+    ids = []
+    for i in range(3):
+        o = delivery_order(client, headers={"X-Dev-User": f"C{i}"})
+        client.post(f"/admin/food/orders/{o['id']}/status", json={"status": "cooking"}, headers=ADMIN)
+        client.post(f"/admin/food/orders/{o['id']}/call-rider", headers=ADMIN)
+        ids.append(o["id"])
+    assert client.post(f"/api/rider/jobs/{ids[0]}/claim", headers=R1).status_code == 200
+    assert client.post(f"/api/rider/jobs/{ids[1]}/claim", headers=R1).status_code == 200
+    assert client.post(f"/api/rider/jobs/{ids[2]}/claim", headers=R1).status_code == 409
+    client.post(f"/admin/food/orders/{ids[2]}/status", json={"status": "cancelled"}, headers=ADMIN)
+    assert ids[2] not in [j["id"] for j in client.get("/api/rider/jobs", headers=R1).json()["open"]]
+
+
+def test_shop_that_delivers_itself_cannot_call_riders_and_pickup_orders_cannot_either(env):
+    client, svc, *_ = env
+    o = delivery_order(client)
+    client.post(f"/admin/food/orders/{o['id']}/status", json={"status": "cooking"}, headers=ADMIN)
+    assert client.post(f"/admin/food/orders/{o['id']}/call-rider", headers=ADMIN).status_code == 409  # delivery_by=shop
+    setup_rider_shop(client)
+    p = client.post("/api/food/orders", json=order_body(mode="pickup"), headers=U1).json()
+    client.post(f"/admin/food/orders/{p['id']}/status", json={"status": "cooking"}, headers=ADMIN)
+    assert client.post(f"/admin/food/orders/{p['id']}/call-rider", headers=ADMIN).status_code == 409
+
+
+def test_owner_names_the_riders_group_from_inside_the_group(env):
+    client, svc, fake, sent = env
+    ev = lambda uid: {"type": "message", "replyToken": "r", "source": {"type": "group", "groupId": "GRP", "userId": uid},
+                      "message": {"type": "text", "text": "ตั้งกลุ่มไรเดอร์"}}
+    asyncio.run(handle_line_event(svc, ev("someone-else")))
+    assert svc.db.kv_get("rider_group") == ""
+    asyncio.run(handle_line_event(svc, ev("UADMIN")))
+    assert svc.db.kv_get("rider_group") == "GRP"
+    setup_rider_shop(client)
+    o = delivery_order(client)
+    client.post(f"/admin/food/orders/{o['id']}/status", json={"status": "cooking"}, headers=ADMIN)
+    client.post(f"/admin/food/orders/{o['id']}/call-rider", headers=ADMIN)
+    assert any("งานส่งใหม่" in t for t in texts(sent, "GRP"))
+
+
+def test_database_from_the_multi_shop_release_gains_plan_and_rider_columns(tmp_path):
+    import sqlite3
+    path = str(tmp_path / "v2.db")
+    conn = sqlite3.connect(path)
+    conn.executescript("""
+        CREATE TABLE shops (id TEXT PRIMARY KEY, name TEXT NOT NULL, tagline TEXT NOT NULL DEFAULT '',
+            token_hash TEXT NOT NULL UNIQUE, line_user_id TEXT NOT NULL DEFAULT '', delivery_fee INTEGER NOT NULL DEFAULT 30,
+            allow_cod INTEGER NOT NULL DEFAULT 1, online_pay INTEGER NOT NULL DEFAULT 0, listed INTEGER NOT NULL DEFAULT 1,
+            open INTEGER NOT NULL DEFAULT 1, active INTEGER NOT NULL DEFAULT 1, sort INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL);
+        INSERT INTO shops (id,name,token_hash,created_at) VALUES ('old','ร้านเก่า','h','2026-01-01T00:00:00+00:00');
+    """)
+    conn.commit(); conn.close()
+    db = FoodDB(path)
+    shop = db.shop("old")
+    assert shop["paid_until"] == "" and shop["delivery_by"] == "shop" and shop["address"] == ""
+    assert db.start_trial("old", 30) and db.shop("old")["plan_kind"] == "trial"

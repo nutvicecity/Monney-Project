@@ -5,7 +5,7 @@ import json
 import secrets
 import sqlite3
 import threading
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 SCHEMA = """
@@ -65,6 +65,15 @@ CREATE TABLE IF NOT EXISTS orders (
 );
 CREATE INDEX IF NOT EXISTS orders_user ON orders(line_user_id, created_at);
 CREATE INDEX IF NOT EXISTS orders_status ON orders(status);
+CREATE TABLE IF NOT EXISTS riders (
+    line_user_id TEXT PRIMARY KEY,
+    name         TEXT NOT NULL,
+    phone        TEXT NOT NULL,
+    approved     INTEGER NOT NULL DEFAULT 0,      -- the platform owner approves every rider (they see addresses)
+    active       INTEGER NOT NULL DEFAULT 1,
+    created_at   TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS shops (
     id            TEXT PRIMARY KEY,               -- url-safe slug, e.g. "kaomankai"
     name          TEXT NOT NULL,
@@ -84,7 +93,21 @@ CREATE TABLE IF NOT EXISTS shops (
 
 SHOP_ID = r"[a-z0-9][a-z0-9-]{1,29}"
 SHOP_FIELDS = ("name", "tagline", "line_user_id", "delivery_fee", "allow_cod", "online_pay", "listed", "open", "active",
-               "sort")
+               "sort", "paid_until", "plan_kind", "delivery_by", "address", "phone")
+# columns added after the first release: (table, column, DDL) -- applied to existing databases on start
+MIGRATIONS = [
+    ("menu_items", "shop_id", "TEXT NOT NULL DEFAULT ''"), ("extras", "shop_id", "TEXT NOT NULL DEFAULT ''"),
+    ("orders", "shop_id", "TEXT NOT NULL DEFAULT ''"), ("orders", "dispatch", "TEXT NOT NULL DEFAULT ''"),
+    ("orders", "rider_id", "TEXT NOT NULL DEFAULT ''"),
+    ("shops", "listed", "INTEGER NOT NULL DEFAULT 1"), ("shops", "paid_until", "TEXT NOT NULL DEFAULT ''"),
+    ("shops", "plan_kind", "TEXT NOT NULL DEFAULT ''"), ("shops", "remind_sent", "TEXT NOT NULL DEFAULT ''"),
+    ("shops", "delivery_by", "TEXT NOT NULL DEFAULT 'shop'"), ("shops", "address", "TEXT NOT NULL DEFAULT ''"),
+    ("shops", "phone", "TEXT NOT NULL DEFAULT ''"),
+]
+
+
+def today_th() -> date:
+    return datetime.now(timezone(timedelta(hours=7))).date()
 
 
 def hash_token(token: str) -> str:
@@ -107,10 +130,10 @@ class FoodDB:
         self._lock = threading.Lock()
         with self._lock:
             self._conn.executescript(SCHEMA)
-            for table in ("menu_items", "extras", "orders"):  # databases from the one-shop version
+            for table, col, ddl in MIGRATIONS:  # databases written by earlier versions
                 cols = {r["name"] for r in self._conn.execute(f"PRAGMA table_info({table})")}
-                if "shop_id" not in cols:
-                    self._conn.execute(f"ALTER TABLE {table} ADD COLUMN shop_id TEXT NOT NULL DEFAULT ''")
+                if col not in cols:
+                    self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
             self._conn.execute("CREATE INDEX IF NOT EXISTS menu_shop ON menu_items(shop_id)")
             self._conn.execute("CREATE INDEX IF NOT EXISTS orders_shop ON orders(shop_id, status)")
             self._conn.commit()
@@ -136,13 +159,16 @@ class FoodDB:
         """Returns (shop, dashboard password). The password is only ever available here."""
         token = secrets.token_urlsafe(12)
         vals = {"tagline": "", "line_user_id": "", "delivery_fee": 30, "allow_cod": 1, "online_pay": 0, "listed": 1,
-                "open": 1, "active": 1, "sort": 0, **{k: v for k, v in fields.items() if k in SHOP_FIELDS and v is not None}}
+                "open": 1, "active": 1, "sort": 0, "paid_until": "", "plan_kind": "", "delivery_by": "shop",
+                "address": "", "phone": "", **{k: v for k, v in fields.items() if k in SHOP_FIELDS and v is not None}}
         with self._lock:
             self._conn.execute(
                 "INSERT INTO shops (id,name,tagline,token_hash,line_user_id,delivery_fee,allow_cod,online_pay,listed,"
-                "open,active,sort,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "open,active,sort,paid_until,plan_kind,delivery_by,address,phone,created_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (shop_id, name, vals["tagline"], hash_token(token), vals["line_user_id"], vals["delivery_fee"],
                  vals["allow_cod"], vals["online_pay"], vals["listed"], vals["open"], vals["active"], vals["sort"],
+                 vals["paid_until"], vals["plan_kind"], vals["delivery_by"], vals["address"], vals["phone"],
                  now().isoformat()))
             self._conn.commit()
         return self.shop(shop_id), token
@@ -171,6 +197,136 @@ class FoodDB:
                                    (shop_id, shop_id))
             self._conn.execute("UPDATE orders SET shop_id = ? WHERE shop_id = ''", (shop_id,))
             self._conn.commit()
+
+    # ---- subscription --------------------------------------------------
+    def start_trial(self, shop_id: str, days: int) -> bool:
+        """The free month starts with the shop's first confirmed order. True only for the call that started it."""
+        until = (today_th() + timedelta(days=days)).isoformat()
+        with self._lock:
+            cur = self._conn.execute("UPDATE shops SET paid_until = ?, plan_kind = 'trial' "
+                                     "WHERE id = ? AND paid_until = ''", (until, shop_id))
+            self._conn.commit()
+            return cur.rowcount == 1
+
+    def renew_shop(self, shop_id: str, days: int) -> dict | None:
+        """Add `days` after the current end date (or from today if it already ran out)."""
+        with self._lock:
+            r = self._conn.execute("SELECT paid_until FROM shops WHERE id = ?", (shop_id,)).fetchone()
+            if r is None:
+                return None
+            base = max(today_th(), date.fromisoformat(r["paid_until"]) if r["paid_until"] else today_th())
+            self._conn.execute("UPDATE shops SET paid_until = ?, plan_kind = 'paid', remind_sent = '' WHERE id = ?",
+                               ((base + timedelta(days=days)).isoformat(), shop_id))
+            self._conn.commit()
+        return self.shop(shop_id)
+
+    def reminded(self, shop_id: str) -> str:
+        with self._lock:
+            r = self._conn.execute("SELECT remind_sent FROM shops WHERE id = ?", (shop_id,)).fetchone()
+        return r["remind_sent"] if r else ""
+
+    def clear_reminders(self, shop_id: str) -> None:
+        with self._lock:
+            self._conn.execute("UPDATE shops SET remind_sent = '' WHERE id = ?", (shop_id,))
+            self._conn.commit()
+
+    def mark_reminded(self, shop_id: str, key: str) -> None:
+        with self._lock:
+            self._conn.execute("UPDATE shops SET remind_sent = remind_sent || ? WHERE id = ?", (f" {key}", shop_id))
+            self._conn.commit()
+
+    # ---- key/value (e.g. the riders' LINE group) ------------------------
+    def kv_get(self, key: str, default: str = "") -> str:
+        with self._lock:
+            r = self._conn.execute("SELECT value FROM kv WHERE key = ?", (key,)).fetchone()
+        return r["value"] if r else default
+
+    def kv_set(self, key: str, value: str) -> None:
+        with self._lock:
+            self._conn.execute("INSERT OR REPLACE INTO kv (key, value) VALUES (?, ?)", (key, value))
+            self._conn.commit()
+
+    # ---- riders and dispatch -------------------------------------------
+    def rider(self, uid: str) -> dict | None:
+        with self._lock:
+            r = self._conn.execute("SELECT * FROM riders WHERE line_user_id = ?", (uid,)).fetchone()
+        return dict(r) if r else None
+
+    def riders(self) -> list[dict]:
+        with self._lock:
+            return [dict(r) for r in self._conn.execute("SELECT * FROM riders ORDER BY approved, created_at")]
+
+    def upsert_rider(self, uid: str, name: str, phone: str) -> dict:
+        with self._lock:
+            if self._conn.execute("SELECT 1 FROM riders WHERE line_user_id = ?", (uid,)).fetchone():
+                self._conn.execute("UPDATE riders SET name = ?, phone = ? WHERE line_user_id = ?", (name, phone, uid))
+            else:
+                self._conn.execute("INSERT INTO riders (line_user_id,name,phone,created_at) VALUES (?,?,?,?)",
+                                   (uid, name, phone, now().isoformat()))
+            self._conn.commit()
+        return self.rider(uid)
+
+    def update_rider(self, uid: str, patch: dict) -> dict | None:
+        patch = {k: v for k, v in patch.items() if k in ("approved", "active") and v is not None}
+        if patch:
+            with self._lock:
+                self._conn.execute(f"UPDATE riders SET {','.join(f'{k} = ?' for k in patch)} WHERE line_user_id = ?",
+                                   (*patch.values(), uid))
+                self._conn.commit()
+        return self.rider(uid)
+
+    def call_rider(self, order_id: str) -> bool:
+        """The shop asks for a rider: only delivery orders that are being cooked, and only once."""
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE orders SET dispatch = 'calling', updated_at = ? WHERE id = ? AND mode = 'delivery' "
+                "AND status = 'cooking' AND dispatch = ''", (now().isoformat(), order_id))
+            self._conn.commit()
+            return cur.rowcount == 1
+
+    def open_jobs(self) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute("SELECT * FROM orders WHERE dispatch = 'calling' AND status = 'cooking' "
+                                      "ORDER BY updated_at").fetchall()
+        return [_order(r) for r in rows]
+
+    def rider_jobs(self, uid: str) -> list[dict]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM orders WHERE rider_id = ? AND dispatch IN ('claimed','picked') "
+                "AND status IN ('cooking','delivering') ORDER BY updated_at", (uid,)).fetchall()
+        return [_order(r) for r in rows]
+
+    def claim_job(self, order_id: str, uid: str, max_active: int) -> str:
+        """First rider to ask wins. Returns 'ok' | 'taken' | 'busy'."""
+        with self._lock:
+            busy = self._conn.execute(
+                "SELECT COUNT(*) FROM orders WHERE rider_id = ? AND dispatch IN ('claimed','picked') "
+                "AND status IN ('cooking','delivering')", (uid,)).fetchone()[0]
+            if busy >= max_active:
+                return "busy"
+            cur = self._conn.execute(
+                "UPDATE orders SET dispatch = 'claimed', rider_id = ?, updated_at = ? "
+                "WHERE id = ? AND dispatch = 'calling' AND status = 'cooking'", (uid, now().isoformat(), order_id))
+            self._conn.commit()
+            return "ok" if cur.rowcount == 1 else "taken"
+
+    def release_job(self, order_id: str, uid: str) -> bool:
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE orders SET dispatch = 'calling', rider_id = '', updated_at = ? "
+                "WHERE id = ? AND rider_id = ? AND dispatch = 'claimed' AND status = 'cooking'",
+                (now().isoformat(), order_id, uid))
+            self._conn.commit()
+            return cur.rowcount == 1
+
+    def mark_picked(self, order_id: str, uid: str) -> bool:
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE orders SET dispatch = 'picked', updated_at = ? WHERE id = ? AND rider_id = ? "
+                "AND dispatch = 'claimed' AND status IN ('cooking','delivering')", (now().isoformat(), order_id, uid))
+            self._conn.commit()
+            return cur.rowcount == 1
 
     # ---- menu --------------------------------------------------------
     def menu(self, shop_id: str, include_hidden: bool = False) -> list[dict]:

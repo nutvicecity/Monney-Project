@@ -7,14 +7,14 @@ Prices are always computed here from the menu in the database. The browser only 
 import logging
 import re
 import time
-from datetime import datetime
+from datetime import date, datetime, timedelta
 
 import httpx2 as httpx
 
 from ..config import Settings
 from ..line_api import LineClient
 from ..omise import OmiseClient, OmiseError, qr_uri
-from .db import ACTIVE, FoodDB
+from .db import ACTIVE, FoodDB, today_th
 
 log = logging.getLogger(__name__)
 
@@ -26,6 +26,11 @@ REDEEM_BAHT = 20
 REDEEM_MIN_FOOD = 100       # keep the discount well below the bill (also keeps charges above Omise's minimum)
 MAX_LINES, MAX_QTY = 30, 20
 LINE_API = "https://api.line.me"
+PLAN_PRICE = 299            # baht per month, one plan for every shop
+TRIAL_DAYS = 30             # free month, counted from the shop's first confirmed order
+RENEW_DAYS = 30
+REMIND_DAYS = 7             # warn the shop this many days before the plan ends
+MAX_RIDER_JOBS = 2          # a rider can hold this many deliveries at once
 
 STEP_TEXT = {  # mode -> [new, cooking, delivering, done]
     "delivery": ["รับออเดอร์แล้ว", "กำลังปรุงอาหาร", "ไรเดอร์กำลังไปส่ง", "ส่งถึงแล้ว"],
@@ -112,15 +117,55 @@ class FoodService:
             raise FoodError(404, "ไม่พบร้านนี้")
         return shop
 
+    # ---- subscription ---------------------------------------------------
+    def plan_info(self, shop: dict) -> dict:
+        """pending = free month not started yet (no order so far) | trial | paid | expired."""
+        until = shop.get("paid_until") or ""
+        if not until:
+            return {"status": "pending", "until": "", "days_left": None, "price": PLAN_PRICE}
+        left = (date.fromisoformat(until) - today_th()).days
+        if left < 0:
+            status = "expired"
+        else:
+            status = "trial" if shop.get("plan_kind") == "trial" else "paid"
+        return {"status": status, "until": until, "days_left": left, "price": PLAN_PRICE}
+
+    def shop_orderable(self, shop: dict) -> bool:
+        return bool(shop["open"]) and self.plan_info(shop)["status"] != "expired"
+
+    async def maintenance(self) -> None:
+        """Hourly: warn shops whose plan is about to end, and tell the owner when one has ended."""
+        for shop in self.db.shops(include_inactive=True):
+            info, sent = self.plan_info(shop), self.db.reminded(shop["id"])
+            until = info["until"]
+            if not until:
+                continue
+            key = None
+            if info["status"] == "expired" and f"{until}:end" not in sent:
+                key = f"{until}:end"
+                msg = (f"⛔ ร้าน {shop['name']} หมดอายุเมื่อ {until} ตอนนี้ลูกค้าสั่งไม่ได้แล้ว\n"
+                       f"ต่ออายุ {PLAN_PRICE} บาท/เดือนเพื่อเปิดรับออเดอร์อีกครั้ง")
+            elif 0 <= info["days_left"] <= REMIND_DAYS and f"{until}:soon" not in sent:
+                key = f"{until}:soon"
+                what = "ช่วงทดลองฟรี" if info["status"] == "trial" else "แพ็กเกจ"
+                msg = (f"⏰ {what}ของร้าน {shop['name']} จะสิ้นสุดวันที่ {until} (อีก {info['days_left']} วัน)\n"
+                       f"ต่ออายุ {PLAN_PRICE} บาท/เดือนเพื่อรับออเดอร์ต่อเนื่อง")
+            if key:
+                self.db.mark_reminded(shop["id"], key)
+                for uid in {shop.get("line_user_id") or self.s.admin_line_user_id, self.s.admin_line_user_id} - {""}:
+                    await self._push(uid, msg)
+
     def shop_can_pay_online(self, shop: dict) -> bool:
         return self.omise is not None and bool(shop["online_pay"])
 
     def public_shops(self) -> list[dict]:
         out = []
         for sh in self.db.shops(listed_only=True):
+            if self.plan_info(sh)["status"] == "expired":
+                continue  # a shop that stopped paying drops out of the list
             items = [i for i in self.db.menu(sh["id"]) if i["available"]]
             first = items[0] if items else None
-            out.append({"id": sh["id"], "name": sh["name"], "tagline": sh["tagline"], "open": bool(sh["open"]),
+            out.append({"id": sh["id"], "name": sh["name"], "tagline": sh["tagline"], "open": self.shop_orderable(sh),
                         "delivery_fee": sh["delivery_fee"], "dishes": len(items),
                         "from_price": min((i["price"] for i in items), default=None),
                         "kind": first["kind"] if first else "rice", "img_url": first["img_url"] if first else ""})
@@ -129,8 +174,8 @@ class FoodService:
     def public_menu(self, shop_id: str | None = None) -> dict:
         sh = self.resolve_shop(shop_id)
         return {
-            "shop": {"id": sh["id"], "name": sh["name"], "tagline": sh["tagline"], "open": bool(sh["open"]),
-                     "delivery_fee": sh["delivery_fee"], "cod": bool(sh["allow_cod"]),
+            "shop": {"id": sh["id"], "name": sh["name"], "tagline": sh["tagline"], "open": self.shop_orderable(sh),
+                     "address": sh["address"], "delivery_fee": sh["delivery_fee"], "cod": bool(sh["allow_cod"]),
                      "promptpay": self.shop_can_pay_online(sh), "redeem_points": REDEEM_POINTS,
                      "redeem_baht": REDEEM_BAHT, "redeem_min_food": REDEEM_MIN_FOOD,
                      "points_per_baht": POINTS_PER_BAHT},
@@ -187,7 +232,7 @@ class FoodService:
     # ---- checkout ------------------------------------------------------
     async def place_order(self, user_id: str, name: str, body: dict) -> dict:
         shop = self.resolve_shop(body.get("shop"))
-        if not shop["open"]:
+        if not self.shop_orderable(shop):
             raise FoodError(409, f"ขณะนี้ {shop['name']} ปิดรับออเดอร์ค่ะ")
         mode = body.get("mode")
         if mode not in MODES:
@@ -301,6 +346,8 @@ class FoodService:
     # ---- notifications -------------------------------------------------
     async def _push(self, user_id: str, text: str) -> None:
         """LINE being down or out of quota must never fail an order that is already saved."""
+        if not user_id:
+            return
         try:
             await self.line.push(user_id, text)
         except Exception:  # noqa: BLE001
@@ -309,6 +356,8 @@ class FoodService:
     async def on_order_confirmed(self, order: dict) -> None:
         """Order is real (paid by PromptPay, or cash on delivery): tell the customer and the shop."""
         paid = "ชำระผ่านพร้อมเพย์แล้ว" if order["pay_method"] == "pp" else "จ่ายเงินสดเมื่อรับอาหาร"
+        if self.db.start_trial(order.get("shop_id", ""), TRIAL_DAYS):
+            log.info("Shop %s: free month started by order %s", order.get("shop_id"), order["id"])
         shop = self.db.shop(order.get("shop_id", "")) or {}
         sname = shop.get("name") or self.s.shop_name
         await self._push(order["line_user_id"],
@@ -317,6 +366,95 @@ class FoodService:
         owner = shop.get("line_user_id") or self.s.admin_line_user_id  # shops without their own LINE go to the platform owner
         if owner:
             await self._push(owner, shop_ticket(order, sname))
+
+
+    # ---- riders ---------------------------------------------------------
+    def rider_view(self, uid: str) -> dict | None:
+        r = self.db.rider(uid) if uid else None
+        return {"name": r["name"], "phone": r["phone"]} if r else None
+
+    async def register_rider(self, uid: str, name: str, phone: str) -> dict:
+        name, phone = str(name or "").strip()[:40], re.sub(r"[\s-]", "", str(phone or ""))[:20]
+        if len(name) < 2:
+            raise FoodError(400, "กรุณากรอกชื่อ")
+        if not re.fullmatch(r"\+?\d{9,12}", phone):
+            raise FoodError(400, "กรุณากรอกเบอร์โทรให้ถูกต้อง")
+        existing = self.db.rider(uid)
+        rider = self.db.upsert_rider(uid, name, phone)
+        if existing is None and self.s.admin_line_user_id:
+            await self._push(self.s.admin_line_user_id, f"🛵 ไรเดอร์สมัครใหม่รออนุมัติ: {name} โทร {phone}\n"
+                                                       "อนุมัติได้ที่หลังร้าน แท็บ “ไรเดอร์”")
+        return rider
+
+    def approved_rider(self, uid: str) -> dict:
+        r = self.db.rider(uid)
+        if r is None:
+            raise FoodError(403, "ยังไม่ได้สมัครเป็นไรเดอร์")
+        if not r["approved"] or not r["active"]:
+            raise FoodError(403, "บัญชีไรเดอร์ยังรออนุมัติ หรือถูกระงับ")
+        return r
+
+    def job_view(self, o: dict, *, mine: bool) -> dict:
+        shop = self.db.shop(o["shop_id"]) or {}
+        v = {"id": o["id"], "status": o["status"], "dispatch": o["dispatch"], "shop_name": shop.get("name", ""),
+             "shop_address": shop.get("address", ""), "address": o["address"], "fee": o["fee"],
+             "food_total": o["food_total"], "total": o["total"],
+             "collect": o["total"] if o["pay_status"] == "cod" else 0,   # cash to take from the customer
+             "items": sum(i["qty"] for i in o["items"])}
+        if mine:  # phone numbers only after the rider has taken the job
+            v.update(customer_phone=o["phone"], customer=o["display_name"], shop_phone=shop.get("phone", ""),
+                     note=o["note"])
+        return v
+
+    async def call_rider(self, order_id: str) -> None:
+        order = self.db.order(order_id)
+        if order is None or not self.db.call_rider(order_id):
+            raise FoodError(409, "เรียกไรเดอร์ไม่ได้ (ต้องเป็นออเดอร์จัดส่งที่กำลังปรุง และเรียกได้ครั้งเดียว)")
+        shop = self.db.shop(order["shop_id"]) or {}
+        text = (f"🛵 งานส่งใหม่ #{order_id}\nรับที่: {shop.get('name', '')} {shop.get('address', '')}\n"
+                f"ส่งที่: {order['address']}\nค่าส่ง {baht(order['fee'])}")
+        await self._push(self.db.kv_get("rider_group"), text + "\nกดรับงานที่หน้าไรเดอร์ได้เลย")
+        await self._notify_shop(order, f"เรียกไรเดอร์สำหรับออเดอร์ #{order_id} แล้ว รอไรเดอร์รับงาน")
+
+    async def _notify_shop(self, order: dict, text: str) -> None:
+        shop = self.db.shop(order.get("shop_id", "")) or {}
+        owner = shop.get("line_user_id") or self.s.admin_line_user_id
+        await self._push(owner, text)
+
+    async def claim_job(self, uid: str, order_id: str) -> None:
+        rider = self.approved_rider(uid)
+        res = self.db.claim_job(order_id, uid, MAX_RIDER_JOBS)
+        if res == "busy":
+            raise FoodError(409, f"รับงานได้พร้อมกันไม่เกิน {MAX_RIDER_JOBS} งาน")
+        if res == "taken":
+            raise FoodError(409, "งานนี้มีไรเดอร์คนอื่นรับไปแล้ว")
+        order = self.db.order(order_id)
+        await self._push(order["line_user_id"], f"🛵 ไรเดอร์ {rider['name']} รับออเดอร์ #{order_id} แล้ว"
+                                                  f" ติดต่อได้ที่ {rider['phone']}")
+        await self._notify_shop(order, f"🛵 ไรเดอร์ {rider['name']} ({rider['phone']}) รับงานออเดอร์ #{order_id} แล้ว")
+
+    async def release_job(self, uid: str, order_id: str) -> None:
+        self.approved_rider(uid)
+        if not self.db.release_job(order_id, uid):
+            raise FoodError(409, "คืนงานไม่ได้ (คืนได้เฉพาะก่อนรับอาหารจากร้าน)")
+        order = self.db.order(order_id)
+        await self._notify_shop(order, f"ไรเดอร์คืนงานออเดอร์ #{order_id} กำลังหาไรเดอร์ใหม่")
+        await self._push(self.db.kv_get("rider_group"), f"🛵 งาน #{order_id} กลับมาว่างอีกครั้ง")
+
+    async def pickup_job(self, uid: str, order_id: str) -> None:
+        self.approved_rider(uid)
+        if not self.db.mark_picked(order_id, uid):
+            raise FoodError(409, "ทำรายการไม่ได้")
+        order = self.db.order(order_id)
+        if order["status"] == "cooking":
+            await self.set_status(order_id, "delivering")
+
+    async def deliver_job(self, uid: str, order_id: str) -> None:
+        self.approved_rider(uid)
+        order = self.db.order(order_id)
+        if order is None or order["rider_id"] != uid or order["dispatch"] != "picked" or order["status"] != "delivering":
+            raise FoodError(409, "ต้องกดรับอาหารจากร้านก่อน")
+        await self.set_status(order_id, "done")
 
 
 def shop_ticket(order: dict, shop_name: str = "") -> str:

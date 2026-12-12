@@ -13,6 +13,8 @@ import re
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
+from typing import Literal
+
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
@@ -23,7 +25,7 @@ from ..omise import OmiseClient, OmiseError
 from .db import ACTIVE, SHOP_ID, FoodDB
 from .qr import to_png
 from .seed import seed_demo_menu
-from .service import FoodError, FoodService, STEP_TEXT, baht, status_label
+from .service import FoodError, FoodService, RENEW_DAYS, STEP_TEXT, baht, status_label
 
 log = logging.getLogger("food")
 STATIC = Path(__file__).parent / "static"
@@ -58,16 +60,27 @@ async def reconcile_loop(svc: FoodService, every: float = 30.0) -> None:
             log.exception("Reconcile round failed")
 
 
+async def maintenance_loop(svc: FoodService, every: float = 3600.0) -> None:
+    while True:
+        try:
+            await svc.maintenance()
+        except Exception:  # noqa: BLE001
+            log.exception("Maintenance round failed")
+        await asyncio.sleep(every)
+
+
 def order_view(o: dict, svc: FoodService, *, for_shop: bool = False) -> dict:
     """What leaves the server: no internal ids (charge id, LINE user id) unless the shop needs them."""
     steps = STEP_TEXT[o["mode"]]
     shop = svc.db.shop(o["shop_id"]) or {}
     v = {k: o[k] for k in ("id", "shop_id", "created_at", "mode", "address", "table_no", "phone", "note", "items", "food_total",
-                           "fee", "discount", "total", "pay_method", "pay_status", "status", "points_earned")}
+                           "fee", "discount", "total", "pay_method", "pay_status", "status", "points_earned", "dispatch")}
     v.update(shop_name=shop.get("name", ""), status_label=status_label(o), steps=steps, token=o["token"] if o["status"] == "awaiting_payment" else None,
              has_qr=bool(o["qr_uri"]) and o["status"] == "awaiting_payment")
+    v["rider"] = svc.rider_view(o["rider_id"]) if o["dispatch"] in ("claimed", "picked") else None
     if for_shop:
         v["customer"] = o["display_name"]
+        v["delivery_by"] = shop.get("delivery_by", "shop")
     return v
 
 
@@ -83,11 +96,31 @@ class OrderIn(BaseModel):
     use_points: bool = False
 
 
+class RiderIn(BaseModel):
+    name: str = ""
+    phone: str = ""
+
+
+class RiderPatch(BaseModel):
+    approved: int | None = Field(default=None, ge=0, le=1)
+    active: int | None = Field(default=None, ge=0, le=1)
+
+
+class RenewIn(BaseModel):
+    days: int = Field(default=RENEW_DAYS, ge=1, le=366)
+
+
 class StatusIn(BaseModel):
     status: str
 
 
+DATE = r"^(\d{4}-\d{2}-\d{2})?$"
+
+
 class ShopPatch(BaseModel):
+    address: str | None = Field(default=None, max_length=200)
+    phone: str | None = Field(default=None, max_length=20)
+    delivery_by: Literal["shop", "rider"] | None = None
     name: str | None = Field(default=None, min_length=1, max_length=60)
     tagline: str | None = Field(default=None, max_length=100)
     line_user_id: str | None = Field(default=None, max_length=64)
@@ -101,6 +134,8 @@ class ShopAdminPatch(ShopPatch):  # what only the platform owner may change
     online_pay: int | None = Field(default=None, ge=0, le=1)
     active: int | None = Field(default=None, ge=0, le=1)
     sort: int | None = None
+    paid_until: str | None = Field(default=None, pattern=DATE)
+    plan_kind: Literal["", "trial", "paid"] | None = None
 
 
 class ShopNew(ShopAdminPatch):
@@ -127,7 +162,7 @@ def create_app(service: FoodService | None = None) -> FastAPI:
     async def lifespan(app: FastAPI):
         if app.state.svc is None:
             app.state.svc = build_service(load_settings())
-        tasks = []
+        tasks = [asyncio.create_task(maintenance_loop(app.state.svc))]
         if app.state.svc.omise:
             tasks.append(asyncio.create_task(reconcile_loop(app.state.svc)))
         yield
@@ -192,6 +227,11 @@ def create_app(service: FoodService | None = None) -> FastAPI:
     @app.get("/food", response_class=HTMLResponse)
     async def customer_app(svc: FoodService = Depends(get_svc)):
         return page("index.html", svc)
+
+    @app.get("/rider", response_class=HTMLResponse)
+    @app.get("/food/rider", response_class=HTMLResponse)   # liff.line.me/<id>/rider lands here
+    async def rider_app(svc: FoodService = Depends(get_svc)):
+        return page("rider.html", svc)
 
     @app.get("/shop", response_class=HTMLResponse)
     async def shop_app(svc: FoodService = Depends(get_svc)):
@@ -289,7 +329,7 @@ def create_app(service: FoodService | None = None) -> FastAPI:
     @app.get("/admin/food/me")
     async def admin_me(role: dict = Depends(admin_role), svc: FoodService = Depends(get_svc)):
         shop = svc.db.shop(role["shop"]) if role["shop"] else None
-        return {"platform": role["shop"] is None, "shop": shop}
+        return {"platform": role["shop"] is None, "shop": shop and {**shop, "plan": svc.plan_info(shop)}}
 
     @app.get("/admin/food/orders")
     async def shop_orders(view: str = "active", shop: str = "", role: dict = Depends(admin_role),
@@ -329,17 +369,29 @@ def create_app(service: FoodService | None = None) -> FastAPI:
 
     @app.get("/admin/food/shop")
     async def my_shop(shop: str = "", role: dict = Depends(admin_role), svc: FoodService = Depends(get_svc)):
-        return svc.db.shop(target_shop(role, svc, shop))
+        sh = svc.db.shop(target_shop(role, svc, shop))
+        return {**sh, "plan": svc.plan_info(sh)}
 
     @app.put("/admin/food/shop")
     async def update_my_shop(body: ShopPatch, shop: str = "", role: dict = Depends(admin_role),
                              svc: FoodService = Depends(get_svc)):
-        return svc.db.update_shop(target_shop(role, svc, shop), body.model_dump())
+        sh = svc.db.update_shop(target_shop(role, svc, shop), body.model_dump())
+        return {**sh, "plan": svc.plan_info(sh)}
+
+    @app.post("/admin/food/orders/{order_id}/call-rider")
+    async def call_rider(order_id: str, role: dict = Depends(admin_role), svc: FoodService = Depends(get_svc)):
+        o = own_order(role, svc, order_id)
+        shop = svc.db.shop(o["shop_id"])
+        if shop["delivery_by"] != "rider":
+            raise FoodError(409, "ร้านนี้ตั้งค่าส่งเอง (เปลี่ยนได้ที่ ตั้งค่าร้าน)")
+        await svc.call_rider(order_id)
+        return order_view(svc.db.order(order_id), svc, for_shop=True)
 
     # ---- platform owner only: create / manage shops ----------------------
     @app.get("/admin/food/shops", dependencies=[Depends(require_platform)])
     async def list_shops(svc: FoodService = Depends(get_svc)):
-        return [{**sh, "stats": svc.db.stats(sh["id"])} for sh in svc.db.shops(include_inactive=True)]
+        return [{**sh, "plan": svc.plan_info(sh), "stats": svc.db.stats(sh["id"])}
+                for sh in svc.db.shops(include_inactive=True)]
 
     @app.post("/admin/food/shops", dependencies=[Depends(require_platform)])
     async def create_shop(body: ShopNew, svc: FoodService = Depends(get_svc)):
@@ -353,7 +405,33 @@ def create_app(service: FoodService | None = None) -> FastAPI:
     async def update_shop(shop_id: str, body: ShopAdminPatch, svc: FoodService = Depends(get_svc)):
         if svc.db.shop(shop_id) is None:
             raise HTTPException(status_code=404)
-        return svc.db.update_shop(shop_id, body.model_dump())
+        patch = body.model_dump()
+        if patch.get("paid_until") is not None:     # setting the date by hand also resets the reminders
+            svc.db.clear_reminders(shop_id)
+            if patch["paid_until"] and not patch.get("plan_kind"):
+                patch["plan_kind"] = "paid"
+        sh = svc.db.update_shop(shop_id, patch)
+        return {**sh, "plan": svc.plan_info(sh)}
+
+    @app.post("/admin/food/shops/{shop_id}/renew", dependencies=[Depends(require_platform)])
+    async def renew_shop(shop_id: str, body: RenewIn | None = None, svc: FoodService = Depends(get_svc)):
+        sh = svc.db.renew_shop(shop_id, (body or RenewIn()).days)
+        if sh is None:
+            raise HTTPException(status_code=404)
+        return {**sh, "plan": svc.plan_info(sh)}
+
+    @app.get("/admin/food/riders", dependencies=[Depends(require_platform)])
+    async def list_riders(svc: FoodService = Depends(get_svc)):
+        return svc.db.riders()
+
+    @app.put("/admin/food/riders/{uid}", dependencies=[Depends(require_platform)])
+    async def update_rider(uid: str, body: RiderPatch, svc: FoodService = Depends(get_svc)):
+        r = svc.db.update_rider(uid, body.model_dump())
+        if r is None:
+            raise HTTPException(status_code=404)
+        if body.approved == 1:
+            await svc._push(uid, "✅ บัญชีไรเดอร์ของคุณได้รับอนุมัติแล้ว เปิดหน้าไรเดอร์เพื่อรับงานได้เลย")
+        return r
 
     @app.post("/admin/food/shops/{shop_id}/password", dependencies=[Depends(require_platform)])
     async def reset_password(shop_id: str, svc: FoodService = Depends(get_svc)):
@@ -361,6 +439,33 @@ def create_app(service: FoodService | None = None) -> FastAPI:
         if token is None:
             raise HTTPException(status_code=404)
         return {"password": token}
+
+    # ---- rider API (LINE login; riders are approved by the platform owner) --
+    @app.get("/api/rider/me")
+    async def rider_me(who=Depends(me), svc: FoodService = Depends(get_svc)):
+        r = svc.db.rider(who[0])
+        return {"registered": r is not None, "approved": bool(r and r["approved"] and r["active"]),
+                "name": r["name"] if r else who[1], "phone": r["phone"] if r else ""}
+
+    @app.post("/api/rider/register")
+    async def rider_register(body: RiderIn, who=Depends(me), svc: FoodService = Depends(get_svc)):
+        r = await svc.register_rider(who[0], body.name, body.phone)
+        return {"registered": True, "approved": bool(r["approved"])}
+
+    @app.get("/api/rider/jobs")
+    async def rider_jobs(who=Depends(me), svc: FoodService = Depends(get_svc)):
+        svc.approved_rider(who[0])
+        return {"open": [svc.job_view(o, mine=False) for o in svc.db.open_jobs()],
+                "mine": [svc.job_view(o, mine=True) for o in svc.db.rider_jobs(who[0])]}
+
+    @app.post("/api/rider/jobs/{order_id}/{action}")
+    async def rider_action(order_id: str, action: str, who=Depends(me), svc: FoodService = Depends(get_svc)):
+        fn = {"claim": svc.claim_job, "release": svc.release_job, "pickup": svc.pickup_job,
+              "deliver": svc.deliver_job}.get(action)
+        if fn is None:
+            raise HTTPException(status_code=404)
+        await fn(who[0], order_id)
+        return {"ok": True}
 
     # ---- LINE bot ------------------------------------------------------
     @app.post("/callback")
@@ -388,9 +493,16 @@ def shop_link(svc: FoodService, shop_id: str) -> str:
 
 
 async def handle_line_event(svc: FoodService, event: dict) -> None:
-    uid = (event.get("source") or {}).get("userId")
+    source = event.get("source") or {}
+    uid = source.get("userId")
     token = event.get("replyToken")
     if not uid:
+        return
+    if source.get("type") == "group":   # only one thing is understood in a group: the owner naming the riders' group
+        text = ((event.get("message") or {}).get("text") or "").strip()
+        if event.get("type") == "message" and text == "ตั้งกลุ่มไรเดอร์" and uid == svc.s.admin_line_user_id:
+            svc.db.kv_set("rider_group", source["groupId"])
+            await svc.line.reply(token, "ตั้งกลุ่มนี้เป็นกลุ่มไรเดอร์แล้วค่ะ งานส่งใหม่จะแจ้งที่นี่")
         return
     link = app_link(svc)
     name = svc.s.shop_name
@@ -402,6 +514,9 @@ async def handle_line_event(svc: FoodService, event: dict) -> None:
     text = event["message"]["text"].strip()
     if text in ("ไอดีฉัน", "ไอดี"):
         await svc.line.send(uid, token, f"ไอดี LINE ของคุณ:\n{uid}")
+    elif "ไรเดอร์" in text:
+        base = f"https://liff.line.me/{svc.s.liff_id}" if svc.s.liff_id else svc.s.public_base_url
+        await svc.line.send(uid, token, f"สมัคร/รับงานส่งอาหารได้ที่นี่ 👉 {base}/rider")
     elif any(k in text for k in ("ติดตาม", "ออเดอร์", "สถานะ")):
         orders = svc.db.user_orders(uid, 1)
         if not orders:
