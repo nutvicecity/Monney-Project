@@ -79,7 +79,7 @@ CREATE TABLE IF NOT EXISTS agents (                -- salespeople who bring shop
     name         TEXT NOT NULL,
     token_hash   TEXT NOT NULL UNIQUE,
     line_user_id TEXT NOT NULL DEFAULT '',
-    rate         INTEGER NOT NULL DEFAULT 89,      -- baht per 30 paid days
+    rate         INTEGER NOT NULL DEFAULT 99,      -- baht per 30 paid days
     active       INTEGER NOT NULL DEFAULT 1,
     created_at   TEXT NOT NULL
 );
@@ -281,7 +281,7 @@ class FoodDB:
         with self._lock:
             return _agent(self._conn.execute("SELECT * FROM agents WHERE token_hash = ?", (hash_token(token),)).fetchone())
 
-    def create_agent(self, agent_id: str, name: str, rate: int = 89, line_user_id: str = "") -> tuple[dict, str]:
+    def create_agent(self, agent_id: str, name: str, rate: int = 99, line_user_id: str = "") -> tuple[dict, str]:
         token = secrets.token_urlsafe(12)
         with self._lock:
             self._conn.execute("INSERT INTO agents (id,name,token_hash,line_user_id,rate,created_at) VALUES (?,?,?,?,?,?)",

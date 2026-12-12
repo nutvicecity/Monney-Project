@@ -684,7 +684,7 @@ def test_database_from_the_multi_shop_release_gains_plan_and_rider_columns(tmp_p
 AG = lambda token: {"Authorization": f"Bearer {token}"}
 
 
-def make_agent(client, aid="somchai", rate=89, **kw):
+def make_agent(client, aid="somchai", rate=99, **kw):
     r = client.post("/admin/food/agents", json={"id": aid, "name": "เพื่อนสมชาย", "rate": rate, **kw}, headers=ADMIN)
     assert r.status_code == 200, r.text
     return r.json()["password"]
@@ -695,12 +695,12 @@ def test_renewing_a_shop_records_the_agents_share_automatically(env):
     tok = make_agent(client, line_user_id="UAGENT")
     make_shop(client, "noodle", "ก๋วยเตี๋ยว", agent_id="somchai")
     r = client.post("/admin/food/shops/noodle/renew", headers=ADMIN).json()
-    assert r["commission"]["amount"] == 89 and r["commission"]["days"] == 30
-    assert any("ส่วนแบ่ง ฿89" in t and "ค้างรับรวม ฿89" in t for t in texts(sent, "UAGENT"))
+    assert r["commission"]["amount"] == 99 and r["commission"]["days"] == 30
+    assert any("ส่วนแบ่ง ฿99" in t and "ค้างรับรวม ฿99" in t for t in texts(sent, "UAGENT"))
     client.post("/admin/food/shops/noodle/renew", headers=ADMIN)
     s = client.get("/admin/food/agent/summary", headers=AG(tok)).json()
-    assert s["totals"] == {"owed": 178, "paid_out": 0, "payments": 2, "shops": 1}
-    assert [c["amount"] for c in s["commissions"]] == [89, 89] and s["commissions"][0]["shop_name"] == "ก๋วยเตี๋ยว"
+    assert s["totals"] == {"owed": 198, "paid_out": 0, "payments": 2, "shops": 1}
+    assert [c["amount"] for c in s["commissions"]] == [99, 99] and s["commissions"][0]["shop_name"] == "ก๋วยเตี๋ยว"
 
 
 def test_no_share_for_the_free_month_for_shops_without_an_agent_or_for_hand_edited_dates(env):
@@ -730,8 +730,8 @@ def test_reassigning_a_shop_only_affects_future_payments(env):
     client.post("/admin/food/shops/noodle/renew", headers=ADMIN)
     assert client.put("/admin/food/shops/noodle", json={"agent_id": "b1"}, headers=ADMIN).status_code == 200
     client.post("/admin/food/shops/noodle/renew", headers=ADMIN)
-    assert client.get("/admin/food/agent/summary", headers=AG(a)).json()["totals"]["owed"] == 89
-    assert client.get("/admin/food/agent/summary", headers=AG(b)).json()["totals"]["owed"] == 89
+    assert client.get("/admin/food/agent/summary", headers=AG(a)).json()["totals"]["owed"] == 99
+    assert client.get("/admin/food/agent/summary", headers=AG(b)).json()["totals"]["owed"] == 99
     assert client.get("/admin/food/agent/summary", headers=AG(a)).json()["shops"] == []      # a1 no longer sees it
     assert client.put("/admin/food/shops/noodle", json={"agent_id": "ghost"}, headers=ADMIN).status_code == 400
     client.put("/admin/food/agents/b1", json={"active": 0}, headers=ADMIN)                   # a stopped agent earns nothing new
@@ -747,13 +747,13 @@ def test_void_and_payout(env):
     rows = client.get("/admin/food/agents/somchai/commissions", headers=ADMIN).json()
     assert client.post(f"/admin/food/commissions/{rows[0]['id']}/void", headers=ADMIN).status_code == 200   # renewed by mistake
     assert client.post(f"/admin/food/commissions/{rows[0]['id']}/void", headers=ADMIN).status_code == 409
-    assert client.get("/admin/food/agents", headers=ADMIN).json()[0]["owed"] == 178
-    assert client.post("/admin/food/agents/somchai/payout", headers=ADMIN).json() == {"paid": 178}
-    assert any("โอนส่วนแบ่ง" in t and "฿178" in t for t in texts(sent, "UAGENT"))
+    assert client.get("/admin/food/agents", headers=ADMIN).json()[0]["owed"] == 198
+    assert client.post("/admin/food/agents/somchai/payout", headers=ADMIN).json() == {"paid": 198}
+    assert any("โอนส่วนแบ่ง" in t and "฿198" in t for t in texts(sent, "UAGENT"))
     assert client.post("/admin/food/agents/somchai/payout", headers=ADMIN).json() == {"paid": 0}      # nothing twice
     assert client.post(f"/admin/food/commissions/{rows[1]['id']}/void", headers=ADMIN).status_code == 409  # already paid
     s = client.get("/admin/food/agent/summary", headers=AG(tok)).json()["totals"]
-    assert s["owed"] == 0 and s["paid_out"] == 178
+    assert s["owed"] == 0 and s["paid_out"] == 198
 
 
 def test_an_agent_password_opens_nothing_but_their_own_summary(env):
@@ -801,10 +801,10 @@ def test_payment_notice_then_confirm_renews_once_and_pays_the_agent(env):
     assert client.get("/admin/food/payments", headers=SH).status_code == 403   # shops cannot list or confirm
     assert client.post(f"/admin/food/payments/{pend[0]['id']}/confirm", headers=SH).status_code == 403
     ok = client.post(f"/admin/food/payments/{pend[0]['id']}/confirm", headers=ADMIN)
-    assert ok.status_code == 200 and ok.json()["plan"]["status"] == "paid" and ok.json()["commission"]["amount"] == 89
+    assert ok.status_code == 200 and ok.json()["plan"]["status"] == "paid" and ok.json()["commission"]["amount"] == 99
     assert client.post(f"/admin/food/payments/{pend[0]['id']}/confirm", headers=ADMIN).status_code == 409  # no double renewal
     assert client.get("/admin/food/payments", headers=ADMIN).json() == []
-    assert client.get("/admin/food/agent/summary", headers=AG(tok)).json()["totals"]["owed"] == 89
+    assert client.get("/admin/food/agent/summary", headers=AG(tok)).json()["totals"]["owed"] == 99
     assert any("ต่ออายุ" in t for t in texts(sent, "USHOP"))
 
 

@@ -126,7 +126,7 @@ class OrderIn(BaseModel):
 class AgentNew(BaseModel):
     id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{1,29}$")
     name: str = Field(min_length=1, max_length=60)
-    rate: int = Field(default=89, ge=0, le=299)
+    rate: int = Field(default=99, ge=0, le=299)
     line_user_id: str = Field(default="", max_length=64)
 
 

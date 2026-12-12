@@ -212,7 +212,7 @@ async function loadAgents(){
     const f=(id,ph,extra='')=>`<input id="${id}" class="field" placeholder="${ph}" ${extra}>`;
     $('list').innerHTML=`<div style="grid-column:1/-1;display:flex;flex-direction:column;gap:12px">
       <div class="card"><b>เพิ่มตัวแทนขาย</b>
-        ${f('naId','รหัส (a-z 0-9 -) เช่น somchai','maxlength="30"')}${f('naName','ชื่อ','maxlength="60"')}${f('naRate','ส่วนแบ่งต่อเดือน (บาท) ค่าเริ่มต้น 89','type="number" min="0" max="299"')}${f('naLine','LINE userId ของตัวแทน (ให้แจ้งเตือนเมื่อได้ส่วนแบ่ง ไม่บังคับ)','maxlength="64"')}
+        ${f('naId','รหัส (a-z 0-9 -) เช่น somchai','maxlength="30"')}${f('naName','ชื่อ','maxlength="60"')}${f('naRate','ส่วนแบ่งต่อเดือน (บาท) ค่าเริ่มต้น 99','type="number" min="0" max="299"')}${f('naLine','LINE userId ของตัวแทน (ให้แจ้งเตือนเมื่อได้ส่วนแบ่ง ไม่บังคับ)','maxlength="64"')}
         <button class="btn" onclick="addAgent()">สร้างตัวแทนและรหัสผ่าน</button><div id="newAgent"></div></div>
       ${agentsCache.map(a=>`<div class="card"><div class="row"><b>${esc(a.name)} <span class="muted">(${esc(a.id)} · ฿${a.rate}/เดือน)</span></b><span class="badge ${a.active?'':'warn'}">${a.active?'ใช้งานอยู่':'ปิด'}</span></div>
         <div class="muted">${a.shops} ร้าน · รับเงินแล้ว ${a.payments} ครั้ง · จ่ายไปแล้ว ${fmt(a.paid_out)}</div>
@@ -228,7 +228,7 @@ async function loadAgents(){
 }
 async function addAgent(){
   try{
-    const r=await api('/admin/food/agents',{method:'POST',body:JSON.stringify({id:$('naId').value.trim(),name:$('naName').value.trim(),rate:$('naRate').value===''?89:+$('naRate').value,line_user_id:$('naLine').value.trim()})});
+    const r=await api('/admin/food/agents',{method:'POST',body:JSON.stringify({id:$('naId').value.trim(),name:$('naName').value.trim(),rate:$('naRate').value===''?99:+$('naRate').value,line_user_id:$('naLine').value.trim()})});
     $('newAgent').innerHTML=`<div class="card" style="border-color:var(--gold);margin-top:8px"><div style="line-height:1.8">✅ สร้างตัวแทน <b>${esc(r.agent.name)}</b> แล้ว<br>รหัสผ่านเข้าดูยอด (แสดงครั้งเดียว ส่งให้ตัวแทนเอง):<br><b class="gold" style="font-size:20px;user-select:all">${esc(r.password)}</b><br><span class="muted">เข้าที่ ${esc(location.origin)}/shop</span></div></div>`;
   }catch(e){alert(e.message)}
 }
