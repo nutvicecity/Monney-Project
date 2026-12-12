@@ -19,6 +19,7 @@ from ..config import Settings, load_settings
 from ..line_api import LineClient, verify_signature
 from ..omise import OmiseClient, OmiseError
 from .db import ACTIVE, FoodDB
+from .qr import to_png
 from .seed import seed_demo_menu
 from .service import FoodError, FoodService, STEP_TEXT, baht, status_label
 
@@ -202,9 +203,8 @@ def create_app(service: FoodService | None = None) -> FastAPI:
         except OmiseError:
             raise HTTPException(status_code=502, detail="QR unavailable")
         if media_type != "image/png":
-            from ..main import _to_png  # Omise serves the QR as SVG
             try:
-                content = _to_png(content, media_type)
+                content = to_png(content, media_type)
             except Exception:  # noqa: BLE001
                 raise HTTPException(status_code=415, detail="QR format not supported")
         return Response(content, media_type="image/png", headers={"Cache-Control": "private, max-age=300"})

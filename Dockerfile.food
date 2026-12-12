@@ -3,8 +3,8 @@ FROM python:3.13-slim
 WORKDIR /app
 # libcairo2: Omise's PromptPay QR is an SVG that is converted to PNG
 RUN apt-get update && apt-get install -y --no-install-recommends libcairo2 && rm -rf /var/lib/apt/lists/*
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY requirements.food.txt ./
+RUN pip install --no-cache-dir -r requirements.food.txt
 COPY app ./app
 # Mount a persistent volume at /data: orders and the menu live in this SQLite file.
 ENV DB_PATH=/data/food.db
