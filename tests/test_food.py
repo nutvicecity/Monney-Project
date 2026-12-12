@@ -931,6 +931,24 @@ def test_demo_shops_get_pictures_once_and_never_overwrite_an_upload(tmp_path):
     assert len(list((photos / "tea").glob("*.jpg"))) == 4
 
 
+def test_demo_seed_replaces_old_illustrations_but_not_uploads(tmp_path):
+    from app.food.db import FoodDB
+    from app.food.seed import seed_demo_shops
+    db = FoodDB(str(tmp_path / "d.db"))
+    seed_demo_shops(db)                                                    # shops without pictures yet
+    photos = tmp_path / "photos"
+    (photos / "tea").mkdir(parents=True)
+    (photos / "tea" / "milktea-84e6e292.jpg").write_bytes(b"old illustration")
+    (photos / "tea" / "greentea-abcd1234.jpg").write_bytes(b"shop upload")
+    db.upsert_item({"id": "tea.milktea", "shop_id": "tea", "img_url": "/media/food/tea/milktea-84e6e292.jpg"})
+    db.upsert_item({"id": "tea.greentea", "shop_id": "tea", "img_url": "/media/food/tea/greentea-abcd1234.jpg"})
+    seed_demo_shops(db, photos)
+    assert db.menu_item("tea.milktea")["img_url"] != "/media/food/tea/milktea-84e6e292.jpg"
+    assert not (photos / "tea" / "milktea-84e6e292.jpg").exists()
+    assert db.menu_item("tea.greentea")["img_url"] == "/media/food/tea/greentea-abcd1234.jpg"
+    assert (photos / "tea" / "greentea-abcd1234.jpg").exists()
+
+
 def test_demo_seed_tops_up_old_demo_shops_without_touching_edits(tmp_path):
     from app.food.db import FoodDB
     from app.food.seed import seed_demo_shops
