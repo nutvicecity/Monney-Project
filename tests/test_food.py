@@ -921,14 +921,26 @@ def test_demo_shops_get_pictures_once_and_never_overwrite_an_upload(tmp_path):
     photos = tmp_path / "photos"
     seed_demo_shops(db, photos)
     items = {i["id"]: i["img_url"] for sid in ("kaomankai", "noodle", "tea") for i in db.menu(sid, include_hidden=True)}
-    assert len(items) == 7 and all(u.startswith("/media/food/") for u in items.values())
+    assert len(items) == 11 and all(u.startswith("/media/food/") for u in items.values())
     for url in items.values():
         sid, name = url.split("/")[3:5]
         assert (photos / sid / name).is_file()
     db.upsert_item({"id": "tea.milktea", "shop_id": "tea", "img_url": "/media/food/tea/milktea-00000000.jpg"})   # the shop's own upload
     seed_demo_shops(db, photos)                                                                                 # re-running is safe
     assert db.menu_item("tea.milktea")["img_url"] == "/media/food/tea/milktea-00000000.jpg"
-    assert len(list((photos / "tea").glob("*.jpg"))) == 2
+    assert len(list((photos / "tea").glob("*.jpg"))) == 4
+
+
+def test_demo_seed_tops_up_old_demo_shops_without_touching_edits(tmp_path):
+    from app.food.db import FoodDB
+    from app.food.seed import seed_demo_shops
+    db = FoodDB(str(tmp_path / "d.db"))
+    db.create_shop("tea", "ร้านเดิม")
+    db.upsert_item({"id": "tea.milktea", "shop_id": "tea", "name": "แก้ชื่อเอง", "price": 99, "category": "drink"})
+    seed_demo_shops(db)
+    assert db.menu_item("tea.milktea")["name"] == "แก้ชื่อเอง"
+    assert {i["id"] for i in db.menu("tea")} >= {"tea.thai", "tea.cocoa"}
+    assert len(db.extras("tea")) == 2 and db.shop("kaomankai")["phone"]
 
 
 def test_drinks_have_no_spice_level_in_the_order(env):

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .db import FoodDB
 
-DEMO_PHOTOS = Path(__file__).parent / "demo_photos"   # illustrations, not real photos -- shops upload their own in /shop
+DEMO_PHOTOS = Path(__file__).parent / "demo_photos"   # AI-generated demo pictures -- real shops upload their own in /shop
 
 ITEMS = [
     dict(id="rice", name="ข้าวอบเครื่องเทศ ไก่ย่าง", price=159, category="main", kind="rice", tag="ขายดี", prep_min=15,
@@ -30,22 +30,36 @@ def seed_demo_menu(db: FoodDB, shop_id: str) -> None:
 
 
 DEMO_SHOPS = [
-    ("kaomankai", "ข้าวมันไก่เจ๊อ้อ", "ไก่นุ่ม ข้าวมันหอม น้ำจิ้มสูตรเด็ด", [
+    ("kaomankai", "ข้าวมันไก่เจ๊อ้อ", "ไก่นุ่ม ข้าวมันหอม น้ำจิ้มสูตรเด็ด",
+     dict(address="12 ถ.สุขุมวิท 101 กรุงเทพฯ", phone="081-234-5678", delivery_fee=15), [
         dict(id="set", name="ข้าวมันไก่ต้ม", price=50, kind="rice", tag="ขายดี", prep_min=5,
              description="ไก่ต้มนุ่ม ข้าวมันหอม พร้อมน้ำซุปและน้ำจิ้ม"),
         dict(id="fried", name="ข้าวมันไก่ทอด", price=55, kind="rice", prep_min=7,
              description="ไก่ทอดกรอบ เสิร์ฟกับข้าวมันและน้ำจิ้มหวาน"),
-        dict(id="mix", name="ข้าวมันไก่รวม ต้ม+ทอด", price=65, kind="rice", prep_min=8, description="ได้ทั้งไก่ต้มและไก่ทอด")]),
-    ("noodle", "ก๋วยเตี๋ยวเรือป้าแดง", "น้ำซุปเข้มข้น เส้นเหนียวนุ่ม", [
+        dict(id="mix", name="ข้าวมันไก่รวม ต้ม+ทอด", price=65, kind="rice", prep_min=8, description="ได้ทั้งไก่ต้มและไก่ทอด"),
+        dict(id="soup", name="น้ำซุปฟัก ใส่หมูสับ", price=25, kind="stew", prep_min=4,
+             description="น้ำซุปใสหอมหวานจากฟัก โรยต้นหอมผักชี เสิร์ฟพร้อมน้ำจิ้มเต้าเจี้ยว")],
+     [("chicken", "เพิ่มไก่", 20), ("rice", "ข้าวพิเศษ", 10), ("egg", "ไข่ต้ม", 10)]),
+    ("noodle", "ก๋วยเตี๋ยวเรือป้าแดง", "น้ำซุปเข้มข้น เส้นเหนียวนุ่ม",
+     dict(address="48 ซ.ลาดพร้าว 71 กรุงเทพฯ", phone="082-345-6789", delivery_fee=20), [
         dict(id="boat", name="ก๋วยเตี๋ยวเรือหมู", price=45, category="pasta", kind="stew", tag="แนะนำ", prep_min=6,
-             description="น้ำตกเข้มข้น หมูสไลซ์ ลูกชิ้น และผักบุ้ง"),
+             description="น้ำตกเข้มข้น หมูสไลซ์ ลูกชิ้น กากหมู และผักบุ้ง"),
+        dict(id="boatbeef", name="ก๋วยเตี๋ยวเรือเนื้อ", price=55, category="pasta", kind="stew", prep_min=7,
+             description="เนื้อสไลซ์นุ่ม ลูกชิ้นเนื้อ ผักบุ้ง น้ำซุปเข้มหอมเครื่องเทศ"),
         dict(id="tomyum", name="เส้นต้มยำ", price=55, category="pasta", kind="pasta", prep_min=8,
-             description="ต้มยำรสจัดจ้าน ใส่หมูสับ ถั่วลิสง")]),
-    ("tea", "ชานมไข่มุก ครัวเมือง", "ชาเข้ม นมสด ไข่มุกเหนียวหนึบ", [
+             description="ต้มยำรสจัดจ้าน ใส่หมูสับ ถั่วลิสง")],
+     [("meatball", "ลูกชิ้นเพิ่ม", 10), ("noodle", "เส้นพิเศษ", 10), ("egg", "ไข่ต้ม", 10)]),
+    ("tea", "ชานมไข่มุก ครัวเมือง", "ชาเข้ม นมสด ไข่มุกเหนียวหนึบ",
+     dict(address="5 ถ.ประชาชื่น นนทบุรี", phone="083-456-7890", delivery_fee=15), [
         dict(id="milktea", name="ชานมไข่มุก", price=39, category="drink", kind="stew", tag="ขายดี", prep_min=4,
              description="ชาไทยเข้ม นมสด ไข่มุกต้มใหม่"),
+        dict(id="thai", name="ชาไทยเย็น", price=35, category="drink", kind="stew", prep_min=3,
+             description="ชาไทยสีส้มสด หอมมัน ราดนมข้นจืด"),
         dict(id="greentea", name="ชาเขียวมัทฉะ", price=45, category="drink", kind="salad", prep_min=4,
-             description="มัทฉะแท้ นมสด หวานน้อย")]),
+             description="มัทฉะแท้ นมสด หวานน้อย"),
+        dict(id="cocoa", name="โกโก้เย็น", price=40, category="drink", kind="stew", prep_min=4,
+             description="โกโก้เข้ม นมสด โปะวิปครีมโรยผงโกโก้")],
+     [("pearl", "ไข่มุกเพิ่ม", 10), ("cream", "วิปครีม", 15)]),
 ]
 
 
@@ -70,11 +84,17 @@ def seed_demo_shops(db: FoodDB, photos_dir: Path | None = None) -> dict[str, str
     """A few sample shops to show a prospect what the shop list looks like. Returns {shop_id: password}.
     With photos_dir the dishes get demo pictures too (also for demo shops created earlier without them)."""
     tokens = {}
-    for n, (sid, name, tagline, items) in enumerate(DEMO_SHOPS):
+    for n, (sid, name, tagline, fields, items, extras) in enumerate(DEMO_SHOPS):
         if not db.shop(sid):
-            _, tokens[sid] = db.create_shop(sid, name, tagline=tagline, sort=n + 1)
-            for i, item in enumerate(items):
+            _, tokens[sid] = db.create_shop(sid, name, tagline=tagline, sort=n + 1, **fields)
+        have = {i["id"] for i in db.menu(sid, include_hidden=True)}      # top up dishes added in later releases;
+        for i, item in enumerate(items):                                  # never touch ones the shop already has
+            if f"{sid}.{item['id']}" not in have:
                 db.upsert_item({"category": "main", **item, "id": f"{sid}.{item['id']}", "shop_id": sid, "sort": i})
+        have = {e["id"] for e in db.extras(sid, include_hidden=True)}
+        for i, (eid, label, price) in enumerate(extras):
+            if f"{sid}.{eid}" not in have:
+                db.upsert_extra({"id": f"{sid}.{eid}", "shop_id": sid, "label": label, "price": price, "sort": i})
         if photos_dir is not None:
             add_demo_photos(db, photos_dir, sid)
     return tokens
