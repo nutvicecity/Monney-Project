@@ -24,6 +24,7 @@ from ..config import Settings, load_settings
 from ..line_api import LineClient, verify_signature
 from ..omise import OmiseClient, OmiseError
 from .db import ACTIVE, SHOP_ID, FoodDB
+from . import promptpay
 from .qr import to_png
 from .seed import seed_demo_menu
 from .service import FoodError, FoodService, PLAN_PRICE, RENEW_DAYS, STEP_TEXT, baht, status_label
@@ -392,7 +393,7 @@ def create_app(service: FoodService | None = None) -> FastAPI:
         shop = svc.db.shop(ident) if kind == "shop" else None
         pending = svc.db.payments("pending", shop["id"]) if shop else []
         return {"kind": kind, "platform": kind == "platform", "shop": shop and {**shop, "plan": svc.plan_info(shop)},
-                "pay": {"promptpay_id": svc.s.promptpay_id, "price": PLAN_PRICE, "pending": bool(pending)} if shop else None,
+                "pay": {"promptpay_id": svc.s.promptpay_id, "qr": bool(re.sub(r"\D", "", svc.s.promptpay_id)), "price": PLAN_PRICE, "pending": bool(pending)} if shop else None,
                 "agent": svc.db.agent(ident) if kind == "agent" else None}
 
     @app.get("/admin/food/orders")
@@ -539,6 +540,15 @@ def create_app(service: FoodService | None = None) -> FastAPI:
     # ---- subscription payments: the shop transfers by PromptPay, tells us, the owner confirms ----
     class PayNoticeIn(BaseModel):
         note: str = Field(default="", max_length=200)
+
+    @app.get("/admin/food/pay-qr.png")
+    async def plan_pay_qr(role: dict = Depends(admin_role), svc: FoodService = Depends(get_svc)):
+        """PromptPay QR for the monthly fee, amount fixed -- the shop scans it and pays the owner directly."""
+        try:
+            png = promptpay.qr_png(svc.s.promptpay_id, PLAN_PRICE)
+        except ValueError as e:
+            raise FoodError(400, str(e) if svc.s.promptpay_id else "ผู้ดูแลยังไม่ได้ตั้งเลขพร้อมเพย์")
+        return Response(content=png, media_type="image/png", headers={"Cache-Control": "private, max-age=300"})
 
     @app.post("/admin/food/payment")
     async def payment_notice(body: PayNoticeIn, role: dict = Depends(admin_role), svc: FoodService = Depends(get_svc)):

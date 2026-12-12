@@ -175,7 +175,7 @@ async function loadSettings(){
       <label class="row" style="justify-content:flex-start"><input id="sCod" type="checkbox" ${sh.allow_cod?'checked':''}> รับเงินสดปลายทาง</label>
       <label class="row" style="justify-content:flex-start;align-items:flex-start"><input id="sListed" type="checkbox" ${sh.listed?'checked':''}> <span>แสดงร้านในหน้ารวมร้าน<br><span class="muted">ถ้าปิด ลูกค้าจะเข้าได้เฉพาะจากลิงก์/QR ของร้านนี้ และไม่เห็นร้านอื่นเลย</span></span></label>
       <div class="muted">ลิงก์ร้าน: <span style="user-select:all;color:var(--gold)">${esc(location.origin)}/food?shop=${esc(sh.id)}</span></div>
-      <button class="btn" onclick="putShop({name:$('sName').value.trim(),tagline:$('sTag').value.trim(),address:$('sAddr').value.trim(),phone:$('sPhone').value.trim(),delivery_by:$('sBy').value,delivery_fee:+$('sFee').value,line_user_id:$('sLine').value.trim(),allow_cod:$('sCod').checked?1:0,listed:$('sListed').checked?1:0})">บันทึก</button></div>`;
+      <button class="btn" onclick="putShop({name:$('sName').value.trim(),tagline:$('sTag').value.trim(),address:$('sAddr').value.trim(),phone:$('sPhone').value.trim(),delivery_by:$('sBy').value,delivery_fee:+$('sFee').value,line_user_id:$('sLine').value.trim(),allow_cod:$('sCod').checked?1:0,listed:$('sListed').checked?1:0})">บันทึก</button></div>`;loadPlanQr();
     $('err').textContent='';
   }catch(e){$('err').textContent=e.message}
 }
@@ -194,9 +194,11 @@ function planText(p){
 function payBox(){
   const p=who.pay;if(!p)return '';
   return `<div class="card" style="margin-bottom:12px"><b>ต่ออายุ ${p.price} บาท/เดือน</b>
-    <div class="muted">โอนผ่าน PromptPay: <b style="color:var(--text,#fff)">${esc(p.promptpay_id||'(ผู้ดูแลยังไม่ได้ตั้งเลข)')}</b><br>โอนแล้วกดปุ่มด้านล่างเพื่อแจ้งผู้ดูแล ระบบจะต่ออายุให้เมื่อตรวจยอดเข้าแล้ว</div>
+    <div class="muted">สแกนจ่ายผ่านแอปธนาคาร ยอด ${p.price} บาท หรือโอนพร้อมเพย์เลข <b style="color:var(--cream)">${esc(p.promptpay_id||'(ผู้ดูแลยังไม่ได้ตั้งเลข)')}</b><br>โอนแล้วกดปุ่มด้านล่างเพื่อแจ้งผู้ดูแล ระบบจะต่ออายุให้เมื่อตรวจยอดเข้าแล้ว</div>
+    ${p.qr?`<div style="background:#fff;border-radius:16px;padding:10px;align-self:center"><img class="planQr" alt="QR พร้อมเพย์ ${p.price} บาท" width="220" height="220" style="display:block;width:220px;height:220px"></div>`:''}
     ${p.pending?'<div class="badge warn" style="align-self:flex-start">แจ้งโอนแล้ว รอผู้ดูแลตรวจยอด</div>':`<input id="payNote" class="field" placeholder="หมายเหตุ (เช่น เวลาที่โอน ชื่อบัญชีผู้โอน)"><button class="btn" onclick="notifyPaid()">✅ แจ้งโอนแล้ว</button>`}</div>`;
 }
+async function loadPlanQr(){const ims=document.querySelectorAll('.planQr');if(!ims.length)return;try{const r=await fetch('/admin/food/pay-qr.png',{headers:{Authorization:'Bearer '+token}});if(r.ok){const u=URL.createObjectURL(await r.blob());ims.forEach(i=>i.src=u)}}catch(e){}}
 async function notifyPaid(){try{await api('/admin/food/payment',{method:'POST',body:JSON.stringify({note:$('payNote').value})});who=await api('/admin/food/me');render()}catch(e){alert(e.message)}}
 async function confirmPay(id){if(!confirm('ตรวจยอดเข้าบัญชีแล้วใช่ไหม? ระบบจะต่ออายุ 30 วัน'+'\nและบันทึกส่วนแบ่งตัวแทน (ถ้ามี)'))return;
   try{const r=await api('/admin/food/payments/'+id+'/confirm',{method:'POST'});if(r.commission)alert('บันทึกส่วนแบ่งตัวแทน ฿'+r.commission.amount+' แล้ว');loadShops()}catch(e){alert(e.message);loadShops()}}
@@ -308,7 +310,7 @@ async function render(){
     <div class="stats" id="stats"></div>
     <div class="tabs" style="flex-wrap:wrap">${tabs.map(([k,l])=>`<button class="tab ${tab===k?'on':''}" onclick="setTab('${k}')">${l}</button>`).join('')}</div>
     <div class="err" id="err"></div><div class="grid" id="list"></div></div>`;
-  load();clearInterval(timer);timer=setInterval(()=>{if(tab==='active'||tab==='all')load()},5000);
+  loadPlanQr();load();clearInterval(timer);timer=setInterval(()=>{if(tab==='active'||tab==='all')load()},5000);
 }
 render();
 </script>

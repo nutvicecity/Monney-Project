@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import dataclasses
 import hashlib
 import hmac
 import json
@@ -871,3 +872,42 @@ def test_media_route_refuses_path_tricks(env):
     client, *_ = env
     for bad in ("/media/food/main/..%2f..%2fbot.db", "/media/food/main/x.jpg", "/media/food/Bad/x-12345678.jpg", "/media/food/main/rice-zzzzzzzz.jpg"):
         assert client.get(bad).status_code == 404
+
+
+# ---- PromptPay QR for the monthly fee -----------------------------------------
+def parse_tlv(s):
+    out, i = {}, 0
+    while i < len(s):
+        tag, n = s[i:i + 2], int(s[i + 2:i + 4])
+        out[tag] = s[i + 4:i + 4 + n]
+        i += 4 + n
+    return out
+
+
+def test_promptpay_payload_is_valid_emv_with_the_right_amount_and_crc():
+    from app.food import promptpay
+    assert promptpay._crc16(b"123456789") == 0x29B1                     # the standard CRC-16/CCITT-FALSE check value
+    p = promptpay.payload("081-234-5678", 299)
+    f = parse_tlv(p)
+    assert f["00"] == "01" and f["01"] == "12" and f["53"] == "764" and f["54"] == "299.00" and f["58"] == "TH"
+    acct = parse_tlv(f["29"])
+    assert acct["00"] == "A000000677010111" and acct["01"] == "0066812345678"
+    assert f["63"] == f"{promptpay._crc16(p[:-4].encode()):04X}"
+    assert parse_tlv(parse_tlv(promptpay.payload("1234567890123", 299))["29"])["02"] == "1234567890123"
+    assert parse_tlv(promptpay.payload("+66812345678"))["01"] == "11"       # no amount = reusable QR
+    with pytest.raises(ValueError):
+        promptpay.payload("12345")
+
+
+def test_plan_qr_endpoint_needs_login_and_a_configured_promptpay_id(env):
+    client, svc, *_ = env
+    assert client.get("/admin/food/pay-qr.png").status_code == 401
+    svc.s = dataclasses.replace(svc.s, promptpay_id="")
+    r = client.get("/admin/food/pay-qr.png", headers=ADMIN)
+    assert r.status_code == 400 and "พร้อมเพย์" in r.json()["error"]
+    svc.s = dataclasses.replace(svc.s, promptpay_id="0812345678")
+    r = client.get("/admin/food/pay-qr.png", headers=ADMIN)
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png" and r.content[:4] == b"\x89PNG"
+    _, h = make_shop(client, "noodle", "ก๋วยเตี๋ยว")
+    assert client.get("/admin/food/pay-qr.png", headers=h).status_code == 200
+    assert client.get("/admin/food/me", headers=h).json()["pay"]["qr"] is True

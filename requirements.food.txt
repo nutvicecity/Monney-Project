@@ -4,3 +4,4 @@ httpx2>=2.13
 pydantic>=2
 cairosvg>=2.7
 pillow>=10.0
+segno>=1.6  # PromptPay QR for the subscription (pure Python)
