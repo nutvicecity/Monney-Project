@@ -63,5 +63,11 @@ ${pearls?[...Array(54)].map(()=>`<circle cx="${R(280,520)}" cy="${R(630,704)}" r
 <g transform="rotate(8 470 150)"><rect x="458" y="30" width="22" height="420" rx="11" fill="#E02A1B"/>${[0,1,2,3,4,5,6].map(i=>`<rect x="458" y="${50+i*56}" width="22" height="22" fill="#fff" opacity=".85"/>`).join('')}</g>`;
 dish.milktea=()=>glass('#F4D9B0','#C4772F','#8A4A18',true);
 dish.matcha=()=>glass('#EAF3D2','#9CC25A','#5E8F2F',false);
+
+dish.soup=()=>bg+shadow(400,420,300)+`<g transform="translate(400 420) scale(3.15) translate(-400 -420)">${soupBowl(400,420)}</g>`+sprig(640,150)+sauceCup(130,680,'#6B2A12')+`<g transform="rotate(-35 650 680)"><ellipse cx="650" cy="640" rx="46" ry="30" fill="#C9CED6"/><ellipse cx="650" cy="640" rx="36" ry="22" fill="#EEF1F5"/><rect x="644" y="660" width="12" height="120" rx="6" fill="#C9CED6"/></g>`;
+const beef=(x,y,t)=>`<g transform="rotate(${t} ${x} ${y})"><rect x="${x-34}" y="${y-17}" width="68" height="34" rx="15" fill="#8A3A2A"/><rect x="${x-24}" y="${y-8}" width="36" height="7" rx="3.5" fill="#fff" opacity=".28"/></g>`;
+dish.boatbeef=()=>noodleBowl('url(#broth)',noodles(400,420,200,'#F4E7C6')+beef(310,380,-20)+beef(460,360,25)+beef(400,470,5)+beef(500,470,-30)+beef(320,480,20)+meatball(400,390)+meatball(470,430)+greens(330,330)+greens(450,525)+[...Array(40)].map(()=>`<circle cx="${R(210,590)}" cy="${R(240,600)}" r="${R(1.5,3.5)}" fill="#E8B04A" opacity=".8"/>`).join('')+chili(520,500,40),lime(690,150)+spoon);
+dish.thai=()=>glass('#F7DDB8','#E8731F','#C8561A',false);
+dish.cocoa=()=>glass('#EAD3BD','#7A4A2B','#46261A',false);
 document.getElementById('root').innerHTML=`<svg width="800" height="800" viewBox="0 0 800 800" xmlns="${NS}">${defs}${dish[q]()}</svg>`;
 </script>
