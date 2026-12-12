@@ -10,13 +10,14 @@ import hmac
 import json
 import logging
 import re
+import secrets
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 from ..config import Settings, load_settings
@@ -29,6 +30,31 @@ from .service import FoodError, FoodService, PLAN_PRICE, RENEW_DAYS, STEP_TEXT, 
 
 log = logging.getLogger("food")
 STATIC = Path(__file__).parent / "static"
+MAX_PHOTO_BYTES = 8 * 1024 * 1024
+PHOTO_SIDE = 800                                    # saved as an 800x800 JPEG: sharp on a phone, ~60-120 KB
+
+
+def make_photo(raw: bytes) -> bytes:
+    """Decode whatever the shop uploaded, fix phone rotation, crop to a square and re-encode as a small JPEG.
+    Re-encoding also drops EXIF (GPS!) and rejects anything that is not really an image."""
+    from io import BytesIO
+    from PIL import Image, ImageOps, UnidentifiedImageError
+    Image.MAX_IMAGE_PIXELS = 60_000_000
+    try:
+        im = Image.open(BytesIO(raw))
+        im.load()
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError, ValueError):
+        raise FoodError(400, "ไฟล์นี้ไม่ใช่รูปภาพ (รองรับ JPG, PNG, WebP)")
+    im = ImageOps.exif_transpose(im)
+    if im.mode in ("RGBA", "LA", "P"):               # transparent PNG: put it on white, not black
+        im = im.convert("RGBA")
+        bg = Image.new("RGB", im.size, (255, 255, 255))
+        bg.paste(im, mask=im.split()[-1])
+        im = bg
+    im = ImageOps.fit(im.convert("RGB"), (PHOTO_SIDE, PHOTO_SIDE), Image.LANCZOS)
+    out = BytesIO()
+    im.save(out, "JPEG", quality=84, optimize=True)
+    return out.getvalue()
 
 
 def build_service(settings: Settings) -> FoodService:
@@ -404,6 +430,53 @@ def create_app(service: FoodService | None = None) -> FastAPI:
         if patch.get("img_url") and not patch["img_url"].startswith("https://"):
             raise FoodError(400, "ลิงก์รูปต้องขึ้นต้นด้วย https://")
         return svc.db.upsert_item({"id": item_id, "shop_id": sid, **patch})
+
+    def photo_dir(svc: FoodService) -> Path:
+        return Path(svc.s.db_path).resolve().parent / "photos"
+
+    def drop_photo(svc: FoodService, url: str) -> None:
+        """Delete the file behind one of our own /media/food/ URLs (never touches an external https link)."""
+        m = re.fullmatch(r"/media/food/(" + SHOP_ID + r")/([a-z0-9_-]+-[0-9a-f]{8}\.jpg)", url or "")
+        if m:
+            (photo_dir(svc) / m.group(1) / m.group(2)).unlink(missing_ok=True)
+
+    @app.post("/admin/food/menu/{slug}/photo")
+    async def upload_photo(slug: str, request: Request, shop: str = "", role: dict = Depends(admin_role),
+                           svc: FoodService = Depends(get_svc)):
+        sid = target_shop(role, svc, shop)
+        item = svc.db.menu_item(f"{sid}.{slug}")
+        if item is None:
+            raise HTTPException(status_code=404)
+        raw = await request.body()
+        if not raw:
+            raise FoodError(400, "ไม่พบไฟล์รูป")
+        if len(raw) > MAX_PHOTO_BYTES:
+            raise FoodError(413, "รูปใหญ่เกิน 8 MB")
+        data = await asyncio.to_thread(make_photo, raw)
+        name = f"{slug}-{secrets.token_hex(4)}.jpg"
+        folder = photo_dir(svc) / sid
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_bytes(data)
+        drop_photo(svc, item["img_url"])
+        return svc.db.upsert_item({"id": item["id"], "shop_id": sid, "img_url": f"/media/food/{sid}/{name}"})
+
+    @app.delete("/admin/food/menu/{slug}/photo")
+    async def remove_photo(slug: str, shop: str = "", role: dict = Depends(admin_role), svc: FoodService = Depends(get_svc)):
+        sid = target_shop(role, svc, shop)
+        item = svc.db.menu_item(f"{sid}.{slug}")
+        if item is None:
+            raise HTTPException(status_code=404)
+        drop_photo(svc, item["img_url"])
+        return svc.db.upsert_item({"id": item["id"], "shop_id": sid, "img_url": ""})
+
+    @app.get("/media/food/{shop_id}/{name}")
+    async def food_photo(shop_id: str, name: str, svc: FoodService = Depends(get_svc)):
+        if not re.fullmatch(SHOP_ID, shop_id) or not re.fullmatch(r"[a-z0-9_-]+-[0-9a-f]{8}\.jpg", name):
+            raise HTTPException(status_code=404)
+        path = photo_dir(svc) / shop_id / name
+        if not path.is_file():
+            raise HTTPException(status_code=404)
+        return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
     @app.get("/admin/food/shop")
     async def my_shop(shop: str = "", role: dict = Depends(admin_role), svc: FoodService = Depends(get_svc)):

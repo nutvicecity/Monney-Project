@@ -35,11 +35,12 @@ h1{font-family:'Noto Serif Thai',serif;font-size:22px;margin:0;flex:1}
 .field{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;color:var(--cream);outline:none;width:100%}
 select.field{appearance:auto}
 input[type=date]{color-scheme:dark}
-.item{display:grid;grid-template-columns:1fr 90px auto auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.item{display:grid;grid-template-columns:56px 1fr 90px auto auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
 .login{max-width:380px;margin:18vh auto;text-align:center;display:flex;flex-direction:column;gap:12px}
 .err{color:#F2A28F;font-size:13px;min-height:18px}
 ul{margin:0;padding-left:18px}
-@media(max-width:560px){.item{grid-template-columns:1fr 80px;}}
+@media(max-width:560px){.item{grid-template-columns:56px 1fr}.ctl{grid-column:1/-1;display:grid!important;grid-template-columns:90px 1fr 1fr;gap:8px}}
+.ctl{display:contents}
 
 /* glass theme (same look as the customer app) */
 :root{--bg:#0E2A24;--card:rgba(255,255,255,.075);--line:rgba(255,255,255,.14);--line2:rgba(255,255,255,.26);--cream:#F3F7F1;--muted:#B4C6BC;--gold:#B6F25C}
@@ -67,6 +68,7 @@ body{background:radial-gradient(42% 28% at 90% 4%,rgba(214,40,40,.18),transparen
 .badge.warn{background:rgba(214,120,20,.12);color:#B25E0A;border-color:rgba(214,120,20,.35)}
 input[type=date]{color-scheme:light}
 .err{color:#C81E1E}
+.ph{width:56px;height:56px;border-radius:14px;border:1px dashed var(--line2);display:flex;align-items:center;justify-content:center;text-align:center;font-size:10px;line-height:1.3;color:var(--muted);cursor:pointer;overflow:hidden}.ph img{width:100%;height:100%;object-fit:cover;display:block}
 </style>
 </head>
 <body>
@@ -136,15 +138,25 @@ async function loadMenu(){
     const d=await api('/admin/food/menu'+q());$('stats').innerHTML='';
     const picker=platform()?`<div style="grid-column:1/-1"><select class="field" onchange="menuShop=this.value;loadMenu()">${shopsCache.map(s=>`<option value="${esc(s.id)}" ${s.id===menuShop?'selected':''}>${esc(s.name)}</option>`).join('')}</select></div>`:'';
     $('list').innerHTML=`${picker}<div style="grid-column:1/-1">${d.items.map(i=>`<div class="item">
-      <div><b>${esc(i.name)}</b><div class="muted">${esc(i.category)} · ${i.active?'':'ซ่อนอยู่'}</div></div>
+      <label class="ph" title="${i.img_url?'เปลี่ยนรูป':'เพิ่มรูป'}">${i.img_url?`<img src="${esc(i.img_url)}" alt="">`:'<span>📷<br>เพิ่มรูป</span>'}<input type="file" accept="image/*" hidden onchange="uploadPhoto('${esc(i.slug)}',this)"></label>
+      <div><b>${esc(i.name)}</b><div class="muted">${esc(i.category)} · ${i.active?'':'ซ่อนอยู่'}${i.img_url?` · <a style="cursor:pointer" onclick="removePhoto('${esc(i.slug)}')">ลบรูป</a>`:''}</div></div>
+      <div class="ctl">
       <input class="field" type="number" min="0" value="${i.price}" aria-label="ราคา ${esc(i.name)}" onchange="saveItem('${esc(i.slug)}',{price:+this.value})">
       <button class="btn ${i.available?'ghost':''}" onclick="saveItem('${esc(i.slug)}',{available:${i.available?0:1}})">${i.available?'มีของ':'หมดแล้ว'}</button>
-      <button class="btn ghost" onclick="saveItem('${esc(i.slug)}',{active:${i.active?0:1}})">${i.active?'ซ่อน':'แสดง'}</button></div>`).join('')||'<p class="muted">ยังไม่มีเมนู เพิ่มรายการแรกด้านล่าง</p>'}
+      <button class="btn ghost" onclick="saveItem('${esc(i.slug)}',{active:${i.active?0:1}})">${i.active?'ซ่อน':'แสดง'}</button></div></div>`).join('')||'<p class="muted">ยังไม่มีเมนู เพิ่มรายการแรกด้านล่าง</p>'}
       <div class="item" style="grid-template-columns:1fr 1fr 90px auto"><input id="nId" class="field" placeholder="รหัส เช่น tea" maxlength="40"><input id="nName" class="field" placeholder="ชื่อเมนูใหม่"><input id="nPrice" class="field" type="number" placeholder="ราคา"><button class="btn" onclick="addItem()">เพิ่มเมนู</button></div>
-      <p class="muted">ใส่รูปอาหารได้โดยเพิ่ม img_url (ลิงก์ https) ผ่าน API ส่วนช่องข้างบนแก้ราคาและสถานะหมดได้ทันที</p></div>`;
+      <p class="muted">แตะที่กรอบรูปเพื่อถ่ายหรือเลือกรูปอาหาร (ระบบย่อและตัดเป็นสี่เหลี่ยมให้เอง) · ลบรูปได้ที่ลิงก์ ลบรูป ใต้ชื่อเมนู · ช่องราคาแก้ได้ทันที</p></div>`;
     $('err').textContent='';
   }catch(e){$('err').textContent=e.message}
 }
+function shrink(file,max=1400){return new Promise((ok,no)=>{const u=URL.createObjectURL(file),im=new Image();
+  im.onload=()=>{const k=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);
+    c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);c.toBlob(b=>b?ok(b):no(new Error('ย่อรูปไม่สำเร็จ')),'image/jpeg',.88)};
+  im.onerror=()=>{URL.revokeObjectURL(u);ok(file)};im.src=u})}   // not decodable here (e.g. HEIC): send as is, the server decides
+async function uploadPhoto(slug,input){const f=input.files[0];if(!f)return;
+  try{const body=await shrink(f);const r=await fetch('/admin/food/menu/'+slug+'/photo'+q(),{method:'POST',body,headers:{'Content-Type':'application/octet-stream',Authorization:'Bearer '+token}});
+    const j=await r.json().catch(()=>({}));if(r.status===401){logout();return}if(!r.ok)throw new Error(j.error||j.detail||('ผิดพลาด '+r.status));loadMenu()}catch(e){alert(e.message)}}
+async function removePhoto(slug){if(!confirm('ลบรูปนี้?'))return;try{await api('/admin/food/menu/'+slug+'/photo'+q(),{method:'DELETE'});loadMenu()}catch(e){alert(e.message)}}
 async function saveItem(slug,patch){try{await api('/admin/food/menu/'+slug+q(),{method:'PUT',body:JSON.stringify(patch)});loadMenu()}catch(e){alert(e.message)}}
 async function addItem(){const id=$('nId').value.trim(),name=$('nName').value.trim(),price=$('nPrice').value;if(!id||!name||price==='')return alert('กรอกรหัส ชื่อ และราคาให้ครบ');
   try{await api('/admin/food/menu/'+id+q(),{method:'PUT',body:JSON.stringify({name,price:+price})});loadMenu()}catch(e){alert(e.message)}}

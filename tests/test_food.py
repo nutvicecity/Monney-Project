@@ -3,6 +3,7 @@ import base64
 import hashlib
 import hmac
 import json
+from pathlib import Path
 from urllib.parse import parse_qs
 
 import httpx2
@@ -821,3 +822,52 @@ def test_rejected_notice_does_not_renew_and_the_shop_can_notify_again(env):
 def test_platform_account_cannot_send_a_payment_notice(env):
     client, *_ = env
     assert client.post("/admin/food/payment", json={}, headers=ADMIN).status_code == 400
+
+
+# ---- food photo upload --------------------------------------------------------
+def png_bytes(size=(1600, 900), color=(200, 30, 30), mode="RGB"):
+    from io import BytesIO
+    from PIL import Image
+    buf = BytesIO()
+    Image.new(mode, size, color).save(buf, "PNG")
+    return buf.getvalue()
+
+
+def test_photo_upload_resizes_serves_and_replaces(env, tmp_path):
+    from io import BytesIO
+    from PIL import Image
+    client, svc, *_ = env
+    r = client.post("/admin/food/menu/rice/photo?shop=main", content=png_bytes(), headers=ADMIN)
+    assert r.status_code == 200, r.text
+    url = r.json()["img_url"]
+    assert url.startswith("/media/food/main/rice-") and url.endswith(".jpg")
+    got = client.get(url)
+    assert got.status_code == 200 and got.headers["content-type"] == "image/jpeg" and "immutable" in got.headers["cache-control"]
+    assert Image.open(BytesIO(got.content)).size == (800, 800)          # cropped square, never bigger
+    shown = {i["id"]: i["img_url"] for i in client.get("/api/food/menu?shop=main").json()["items"]}
+    assert shown["main.rice"] == url                                    # customers see it in the public menu
+    first = Path(svc.s.db_path).parent / "photos" / "main" / url.rsplit("/", 1)[1]
+    assert first.is_file()
+    url2 = client.post("/admin/food/menu/rice/photo?shop=main", content=png_bytes(color=(0, 150, 60)), headers=ADMIN).json()["img_url"]
+    assert url2 != url and not first.exists()                           # the old file is deleted, not leaked
+    assert client.delete("/admin/food/menu/rice/photo?shop=main", headers=ADMIN).json()["img_url"] == ""
+    assert client.get(url2).status_code == 404
+
+
+def test_photo_upload_rejects_non_images_empty_huge_and_other_shops(env):
+    client, svc, *_ = env
+    assert client.post("/admin/food/menu/rice/photo?shop=main", content=b"<html>not an image</html>", headers=ADMIN).status_code == 400
+    assert client.post("/admin/food/menu/rice/photo?shop=main", content=b"", headers=ADMIN).status_code == 400
+    assert client.post("/admin/food/menu/rice/photo?shop=main", content=b"x" * (8 * 1024 * 1024 + 1), headers=ADMIN).status_code == 413
+    assert client.post("/admin/food/menu/nope/photo?shop=main", content=png_bytes(), headers=ADMIN).status_code == 404
+    assert client.post("/admin/food/menu/rice/photo?shop=main", content=png_bytes()).status_code == 401
+    tok, h = make_shop(client, "noodle", "ก๋วยเตี๋ยว")
+    # a shop can only touch its own menu: "rice" belongs to main, so noodle gets 404, not a write
+    assert client.post("/admin/food/menu/rice/photo", content=png_bytes(), headers=h).status_code == 404
+    assert client.post("/admin/food/menu/soup/photo", content=png_bytes(mode="RGBA", color=(0, 0, 0, 0)), headers=h).status_code == 200
+
+
+def test_media_route_refuses_path_tricks(env):
+    client, *_ = env
+    for bad in ("/media/food/main/..%2f..%2fbot.db", "/media/food/main/x.jpg", "/media/food/Bad/x-12345678.jpg", "/media/food/main/rice-zzzzzzzz.jpg"):
+        assert client.get(bad).status_code == 404
