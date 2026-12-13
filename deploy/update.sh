@@ -2,7 +2,7 @@
 # Update the food app on the server from GitHub. Run on the droplet:  sh /opt/food/update.sh
 # Uses a read-only GitHub deploy key (no token to type, no expiry). .env and the database are never touched.
 set -e
-BRANCH="${BRANCH:-ccr-317251aa-b7n7g3}"
+BRANCH="${BRANCH:-main}"
 KEY="${DEPLOY_KEY:-/root/.ssh/food_deploy}"
 [ -f "$KEY" ] || { echo "ไม่พบ deploy key ที่ $KEY (สร้างด้วย: ssh-keygen -t ed25519 -f $KEY -N \"\" แล้วเพิ่ม $KEY.pub ใน GitHub > repo > Settings > Deploy keys)"; exit 1; }
 export GIT_SSH_COMMAND="ssh -i $KEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
