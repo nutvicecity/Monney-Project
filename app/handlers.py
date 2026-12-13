@@ -33,6 +33,7 @@ ADMIN_PARTNERS = {"พาร์ทเนอร์", "partners"}
 ADMIN_AGENTS = {"ตัวแทน", "agents"}
 ADMIN_REMIND = {"เตือน", "remind"}
 ADMIN_GRANT = {"เปิดสิทธิ์", "grant"}
+ADMIN_CASH = {"รับเงินสด", "cash"}
 USER_ID = re.compile(r"U[0-9a-f]{32}")
 
 
@@ -199,6 +200,7 @@ class BotHandler:
             "• ตัวแทน จ่าย KRUPLOY 500 — บันทึกว่าโอนให้ตัวแทนแล้ว\n"
             "• ตัวแทน รีเซ็ต KRUPLOY — ออกรหัสผ่านใหม่สำหรับหน้า /partner ของตัวแทน\n"
             "• เปิดสิทธิ์ Uxxxx 3 — ให้ทีมงานใช้ฟรี 3 เดือน (ไม่ใส่เลข = 12 เดือน ไม่นับเป็นรายได้) ให้ทีมงานพิมพ์ ไอดีฉัน เพื่อขอ ID\n"
+            "• รับเงินสด Uxxxx 1 — ลูกค้าจ่ายเงินสด/โอนตรง 1 เดือน นับเป็นรายได้และค่าคอมตัวแทนตามปกติ\n"
             "• เตือน — ส่งข้อความเตือนหมดอายุตอนนี้ (ปกติส่งเองทุกวัน 10:00)\n"
             f"คลิปอัตโนมัติ: {'ทุกวัน ' + str(self.s.marketing_hour).zfill(2) + ':00 น.' if self.s.marketing_daily else 'ปิด'}"
         )
@@ -278,6 +280,22 @@ class BotHandler:
                        f"ข้อความให้ตัวแทนส่งต่อ:\n{growth.share_text(code, self.s.line_bot_id, self.s.profile)}")
             else:
                 msg = f"โค้ด {code} มีอยู่แล้ว ลองโค้ดอื่นค่ะ"
+            await self.line.send(user_id, reply_token, msg)
+            return True
+        if parts and parts[0] in ADMIN_CASH:
+            target = parts[1] if len(parts) > 1 else ""
+            months = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 1
+            if not USER_ID.fullmatch(target) or not 1 <= months <= 12:
+                msg = "รูปแบบ: รับเงินสด Uxxxxxxxx 1\n(เลขท้ายคือจำนวนเดือนที่จ่าย 1-12 ไม่ใส่ = 1 เดือน)"
+            else:
+                amount = self.s.monthly_price_thb * months
+                end = self.db.add_paid_months(target, months, amount, "เงินสด (แอดมินบันทึก)", self.s.trial_days)
+                msg = f"✅ บันทึกรับเงินสด {amount:,} บาท ({months} เดือน) ใช้ได้ถึง {end.astimezone():%d/%m/%Y}"
+                try:
+                    await self.line.push(target, f"✅ ชำระเงินเรียบร้อย ใช้งานได้ถึง {end.astimezone():%d/%m/%Y} ขอบคุณค่ะ 🙏")
+                except Exception:  # noqa: BLE001
+                    msg += "\n(ส่งข้อความแจ้งลูกค้าไม่สำเร็จ แต่บันทึกแล้ว)"
+                await growth.reward_referrer(self.db, self.line, self.s, target)
             await self.line.send(user_id, reply_token, msg)
             return True
         if parts and parts[0] in ADMIN_GRANT:
