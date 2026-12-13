@@ -304,6 +304,7 @@ async function loadShops(){
         <div class="row" style="justify-content:flex-start;flex-wrap:wrap">
           <button class="btn ghost" onclick="patchShop('${esc(s.id)}',{active:${s.active?0:1}})">${s.active?'ซ่อนร้าน':'แสดงร้าน'}</button>
           <button class="btn ghost" onclick="patchShop('${esc(s.id)}',{online_pay:${s.online_pay?0:1}})">พร้อมเพย์ผ่านระบบ: ${s.online_pay?'เปิด':'ปิด'}</button>
+          <button class="btn ghost" onclick="editShop('${esc(s.id)}')">แก้ชื่อ/ข้อมูลร้าน</button>
           <button class="btn ghost" onclick="resetPw('${esc(s.id)}')">รีเซ็ตรหัสผ่านร้าน</button>
           <button class="btn danger" onclick="delShop('${esc(s.id)}','${esc(s.name)}')">ลบร้าน</button></div></div>`).join('')}</div>`;
     $('err').textContent='';
@@ -314,6 +315,16 @@ async function addShop(){
     const r=await api('/admin/food/shops',{method:'POST',body:JSON.stringify({id:$('nsId').value.trim(),name:$('nsName').value.trim(),tagline:$('nsTag').value.trim()})});
     $('newShop').innerHTML=`<div class="card" style="border-color:var(--gold);margin-top:8px"><div style="line-height:1.8">✅ สร้างร้าน <b>${esc(r.shop.name)}</b> แล้ว<br>รหัสผ่านเข้าหลังร้าน (แสดงครั้งเดียว จดส่งให้ร้านเลย):<br><b class="gold" style="font-size:20px;user-select:all">${esc(r.password)}</b><br><span class="muted">ลิงก์/QR หน้าร้าน: <span style="user-select:all">${esc(r.link)}</span></span></div></div>`;
   }catch(e){alert(e.message)}
+}
+async function editShop(id){
+  const s=(shopsCache||[]).find(x=>x.id===id);if(!s)return;
+  const name=prompt('ชื่อร้าน',s.name);if(name===null)return;
+  const tagline=prompt('คำโปรย',s.tagline||'');if(tagline===null)return;
+  const phone=prompt('เบอร์โทร',s.phone||'');if(phone===null)return;
+  const address=prompt('ที่อยู่',s.address||'');if(address===null)return;
+  const fee=prompt('ค่าส่ง (บาท)',s.delivery_fee??0);if(fee===null)return;
+  if(!name.trim()){alert('ชื่อร้านห้ามว่าง');return}
+  patchShop(id,{name:name.trim(),tagline:tagline.trim(),phone:phone.trim(),address:address.trim(),delivery_fee:+fee||0});
 }
 async function patchShop(id,patch){try{await api('/admin/food/shops/'+id,{method:'PUT',body:JSON.stringify(patch)});loadShops()}catch(e){alert(e.message)}}
 async function resetPw(id){if(!confirm('รีเซ็ตรหัสผ่านร้านนี้? รหัสเดิมจะใช้ไม่ได้ทันที'))return;
