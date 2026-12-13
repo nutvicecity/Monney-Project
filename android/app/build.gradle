@@ -1,0 +1,32 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'th.kruaaroi.shop'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'th.kruaaroi.shop'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+    signingConfigs {
+        shared {   // one fixed key so a new build installs over the old one (a sideloaded in-house app)
+            storeFile file('../shop.keystore')
+            storePassword 'kruaaroi'
+            keyAlias 'shop'
+            keyPassword 'kruaaroi'
+        }
+    }
+    buildTypes {
+        release {
+            signingConfig signingConfigs.shared
+            minifyEnabled false
+        }
+        debug { signingConfig signingConfigs.shared }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
