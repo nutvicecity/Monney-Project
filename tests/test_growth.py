@@ -204,3 +204,18 @@ def test_partner_page_shows_only_the_partners_own_chain_without_customer_ids(env
     assert client.post("/api/partner/summary", headers={"Authorization": f"Bearer {pw2}"}).status_code == 200
     codes = [client.post("/api/partner/summary", headers={"Authorization": "Bearer bad"}).status_code for _ in range(25)]
     assert codes[0] == 401 and codes[-1] == 429                           # guessing is throttled
+
+
+def test_admin_grants_free_access_to_team_member(env):
+    client, h, sent = env
+    team = "U" + "a1" * 16
+    post_events(client, text_event("เปิดสิทธิ์ " + team + " 3", user="UADMIN"))
+    assert "เปิดสิทธิ์ให้" in texts(sent)[-1] and "3 เดือน" in texts(sent)[-1] and "ไม่นับเป็นรายได้" in texts(sent)[-1]
+    assert h.db.access_status(team, 7)[0] == "paid"
+    assert h.db.stats()["revenue_this_month_thb"] == 0
+    post_events(client, text_event("เปิดสิทธิ์ " + team, user="UADMIN"))      # no number = 12 months
+    assert "12 เดือน" in texts(sent)[-1]
+    post_events(client, text_event("เปิดสิทธิ์ xyz 3", user="UADMIN"))
+    assert "รูปแบบ" in texts(sent)[-1]
+    post_events(client, text_event("เปิดสิทธิ์ " + team + " 3", user="U1"))   # only the admin may
+    assert h.db.access_status("U1", 7)[0] == "trial" and "เปิดสิทธิ์ให้" not in texts(sent)[-1]
