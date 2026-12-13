@@ -197,7 +197,23 @@ function referBox(){
   return `<div class="card" style="margin-bottom:12px"><b>ชวนเพื่อนร้านอาหารมาใช้ระบบ</b>
     <div class="muted" style="line-height:1.7">ส่งลิงก์นี้ให้เพื่อนที่มีร้านอาหาร เขากรอกชื่อและเบอร์ ทีมงานจะติดต่อกลับ ${r.count?`<br>ร้านที่มาจากลิงก์ของคุณ: <b style="color:var(--cream)">${r.count} ร้าน</b>`:''}</div>
     <input class="field" readonly value="${esc(r.link)}" onclick="this.select()" style="user-select:all">
-    <button class="btn ghost" onclick="copyText('${esc(r.link)}')">คัดลอกลิงก์</button></div>`;
+    <button class="btn ghost" onclick="copyText('${esc(r.link)}')">คัดลอกลิงก์</button>${qrBlock(r.link)}</div>`;
+}
+function qrBlock(link){
+  let ref='';try{ref=new URL(link).searchParams.get('ref')||''}catch(e){}
+  const q=encodeURIComponent(ref);
+  return `<div class="row" style="justify-content:flex-start;align-items:center;gap:14px;flex-wrap:wrap;margin-top:8px">
+    <img src="/api/food/apply-qr.png?ref=${q}" alt="QR สมัครร้าน" style="width:150px;height:150px;border-radius:12px;background:#fff;padding:6px">
+    <div class="muted" style="line-height:1.7;flex:1;min-width:180px">ให้ร้านสแกน QR นี้ด้วยกล้องมือถือ แล้วกรอกชื่อร้านและเบอร์โทร<br>
+    กดค้างที่รูปเพื่อบันทึก หรือ <a href="/apply/poster?ref=${q}" target="_blank" rel="noopener" style="color:var(--gold)">เปิดใบปิด QR สำหรับพิมพ์</a></div></div>`;
+}
+async function downloadBackup(btn){
+  btn.disabled=true;const old=btn.textContent;btn.textContent='กำลังเตรียมไฟล์...';
+  try{const r=await fetch('/admin/food/backup',{headers:{Authorization:'Bearer '+token}});
+    if(!r.ok)throw new Error('ดาวน์โหลดไม่สำเร็จ ('+r.status+')');
+    const name=(r.headers.get('Content-Disposition')||'').match(/filename="([^"]+)"/)?.[1]||'food-backup.zip';
+    const url=URL.createObjectURL(await r.blob());const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);
+  }catch(e){alert(e.message+'\nถ้าใช้แอปหลังร้าน ให้เปิดหน้านี้ในเบราว์เซอร์ Chrome แทน')}finally{btn.disabled=false;btn.textContent=old}
 }
 function copyText(t){(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>alert('คัดลอกแล้ว'),()=>prompt('คัดลอกลิงก์นี้:',t))}
 function payBox(){
@@ -265,7 +281,7 @@ async function renderAgent(){
     <div class="stats"><div class="stat"><b>${fmt(t.owed)}</b><span>ยอดค้างรับ</span></div><div class="stat"><b>${fmt(t.paid_out)}</b><span>รับไปแล้ว</span></div><div class="stat"><b>${t.shops}</b><span>ร้านของฉัน</span></div></div>
     <p class="muted">ได้ส่วนแบ่ง ${fmt(d.agent.rate)} ต่อร้านต่อเดือน ทุกครั้งที่ร้านที่คุณหามาต่ออายุ (ช่วงทดลองฟรีไม่มีส่วนแบ่ง)</p>
     <div class="card" style="margin-bottom:12px"><b>ลิงก์หาร้านของฉัน</b><div class="muted">ร้านที่สมัครผ่านลิงก์นี้ (และร้านที่ร้านเหล่านั้นชวนต่อทุกชั้น) นับเป็นร้านของคุณทั้งหมด</div>
-      <input class="field" readonly value="${esc(d.link)}" onclick="this.select()"><button class="btn ghost" onclick="copyText('${esc(d.link)}')">คัดลอกลิงก์</button></div>
+      <input class="field" readonly value="${esc(d.link)}" onclick="this.select()"><button class="btn ghost" onclick="copyText('${esc(d.link)}')">คัดลอกลิงก์</button>${qrBlock(d.link)}</div>
     <h2 style="font-size:16px">ร้านของฉัน</h2><div class="grid">${d.shops.map(s=>{const [t2,c]=planBadge(s.plan);return `<div class="card"><b>${esc(s.name)}</b><span class="badge ${c==='warn'?'warn':''}" style="align-self:flex-start">${t2}</span>${s.referred_by?'<span class="muted">มาจากการบอกต่อ</span>':''}</div>`}).join('')||'<div class="muted">ยังไม่มีร้าน</div>'}</div>
     <h2 style="font-size:16px;margin-top:18px">รายการส่วนแบ่ง</h2><div class="card">${d.commissions.map(c=>`<div class="row muted" style="padding:6px 0;border-bottom:1px solid var(--line)"><span>${new Date(c.created_at).toLocaleDateString('th-TH')} · ${esc(c.shop_name)} · ${c.days} วัน</span><span>${c.voided?'<s>'+fmt(c.amount)+'</s> ยกเลิก':fmt(c.amount)+(c.paid_out?' ✅ โอนแล้ว':' รอโอน')}</span></div>`).join('')||'<div class="muted">ยังไม่มีรายการ</div>'}</div></div>`;
 }
@@ -286,6 +302,9 @@ async function loadShops(){
     shopsCache=await api('/admin/food/shops');agentsCache=await api('/admin/food/agents');const pays=await api('/admin/food/payments');const apps=await api('/admin/food/applications');$('stats').innerHTML='';
     const f=(id,ph,extra='')=>`<input id="${id}" class="field" placeholder="${ph}" ${extra}>`;
     $('list').innerHTML=`<div style="grid-column:1/-1;display:flex;flex-direction:column;gap:12px">
+      <div class="card"><b>QR ให้ร้านสมัครเอง</b><div class="muted" style="line-height:1.7">ร้านที่สมัครผ่าน QR นี้ไม่มีตัวแทนขาย (ตรงถึงคุณ) ใบสมัครจะขึ้นในหน้านี้ให้กดอนุมัติ ถ้าอยากให้นับเป็นของตัวแทน ให้ใช้ QR ในหน้าของตัวแทนแทน</div>${qrBlock(who.refer?.link||location.origin+'/apply')}</div>
+      <div class="card"><b>สำรองข้อมูล (backup)</b><div class="muted" style="line-height:1.7">เซิร์ฟเวอร์สำรองข้อมูลเองทุกคืนตี 3 (เก็บ 14 วัน) กดปุ่มนี้เพื่อดาวน์โหลดสำเนาทั้งหมด (ร้าน เมนู ออเดอร์ รูป) เก็บไว้ในเครื่องหรือ Google Drive อย่างน้อยสัปดาห์ละครั้ง ไฟล์นี้มีข้อมูลลูกค้า เก็บเป็นความลับ</div>
+        <button class="btn" onclick="downloadBackup(this)">ดาวน์โหลด backup ตอนนี้</button></div>
       <div class="card"><b>เพิ่มร้านใหม่</b>
         ${f('nsId','รหัสร้าน (a-z 0-9 -) เช่น kaomankai — ใช้ในลิงก์','maxlength="30"')}${f('nsName','ชื่อร้าน','maxlength="60"')}${f('nsTag','คำโปรย (ไม่บังคับ)','maxlength="100"')}
         <button class="btn" onclick="addShop()">สร้างร้านและรหัสผ่าน</button><div id="newShop"></div></div>

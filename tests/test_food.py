@@ -1023,7 +1023,7 @@ def test_apply_rules_bad_link_duplicates_phone_and_rate_limit(env):
     make_agent(client)
     make_shop(client, "plain", "ร้าน", phone="090-999-9999")
     assert apply(client, "shop:nope", "x", "081-234-5678").status_code == 400
-    assert apply(client, "", "x", "081-234-5678").status_code == 400
+    assert apply(client, "garbage", "x", "081-234-5678").status_code == 400
     assert apply(client, "agent:somchai", "x", "123").status_code in (400, 422)
     assert apply(client, "agent:somchai", "ซ้ำเบอร์ร้านเดิม", "0909999999").status_code == 409     # same number as an existing shop
     assert apply(client, "agent:somchai", "ร้านจริง", "081-234-5678").status_code == 200
@@ -1080,3 +1080,42 @@ def test_tumsap_real_shop_setup_is_complete_and_repeatable(tmp_path):
     assert setup_tumsap(db, tmp_path / "photos") is None                       # second run: no new password
     kapao = db.menu_item("tumsap.kapao-moo")
     assert kapao["price"] == 55 and kapao["img_url"].endswith("own-1234abcd.jpg")     # the shop's edits survive
+
+
+def test_owner_qr_signup_has_no_salesperson_and_qr_images_exist(env):
+    client, svc, fake, sent = env
+    make_agent(client)
+    make_shop(client, "plain", "ร้าน")
+    me = client.get("/admin/food/me", headers=ADMIN).json()
+    assert me["refer"]["link"] == "https://shop.example.com/apply?ref=" and me["refer"]["owner"]
+    assert apply(client, "", "ร้านสแกน QR", "081-777-7777").status_code == 200       # the owner's own QR: no ref
+    a = client.get("/admin/food/applications", headers=ADMIN).json()[0]
+    assert a["agent_id"] in ("", None) and a["ref_shop"] in ("", None)
+    for ref in ("", "shop:plain", "agent:somchai"):
+        r = client.get("/api/food/apply-qr.png", params={"ref": ref})
+        assert r.status_code == 200 and r.content[:8] == b"\x89PNG\r\n\x1a\n"
+        p = client.get("/apply/poster", params={"ref": ref})
+        assert p.status_code == 200 and "apply-qr.png" in p.text
+    assert client.get("/api/food/apply-qr.png", params={"ref": "shop:nope"}).status_code == 404
+    assert client.get("/apply/poster", params={"ref": "<script>"}).status_code == 404
+
+
+def test_backup_download_is_owner_only_and_holds_the_database(env, tmp_path):
+    import io, sqlite3, zipfile
+    from app.food import backup
+    client, svc, fake, sent = env
+    pw, h = make_shop(client, "plain", "ร้าน")
+    assert client.get("/admin/food/backup", headers=h).status_code in (401, 403)
+    assert client.get("/admin/food/backup").status_code == 401
+    r = client.get("/admin/food/backup", headers=ADMIN)
+    assert r.status_code == 200 and "attachment" in r.headers["content-disposition"]
+    z = zipfile.ZipFile(io.BytesIO(r.content))
+    db_file = tmp_path / "restored.db"
+    db_file.write_bytes(z.read("food.db"))
+    names = {row[0] for row in sqlite3.connect(db_file).execute("SELECT id FROM shops")}
+    assert {"main", "plain"} <= names
+    photos = tmp_path / "photos" / "plain"
+    photos.mkdir(parents=True)
+    (photos / "a.jpg").write_bytes(b"jpg")
+    z2 = zipfile.ZipFile(io.BytesIO(backup.archive(svc.db._conn, tmp_path / "photos")))
+    assert z2.read("photos/plain/a.jpg") == b"jpg"

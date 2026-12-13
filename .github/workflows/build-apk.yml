@@ -1,0 +1,33 @@
+name: Build shop APK
+
+# Builds the back-office Android app (android/) and attaches the APK to the run.
+# Run it from Actions > Build shop APK > Run workflow, then download "shop-apk" from the run page.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "android/**"
+      - ".github/workflows/build-apk.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Build
+        working-directory: android
+        run: ./gradlew --no-daemon assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shop-apk
+          path: android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
