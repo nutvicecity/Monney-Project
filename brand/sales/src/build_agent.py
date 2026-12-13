@@ -1,7 +1,7 @@
 """Builds agent-flyer.html (recruiting poster) and agent-kit.html (what an agent earns + how to sell). Run: python build_agent.py"""
 import base64, io, segno
 OA = "@897rxcqa"
-SHOP_URL = "https://146-190-97-206.sslip.io/food"
+SHOP_URL = "https://kruaaroi.duckdns.org/food"
 def qr(url, dark="#7A1010"):
     b = io.BytesIO(); segno.make(url, error="m").save(b, kind="png", scale=12, border=2, dark=dark)
     return "data:image/png;base64," + base64.b64encode(b.getvalue()).decode()
