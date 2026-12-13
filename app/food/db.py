@@ -143,6 +143,7 @@ MIGRATIONS = [
     ("menu_items", "shop_id", "TEXT NOT NULL DEFAULT ''"), ("extras", "shop_id", "TEXT NOT NULL DEFAULT ''"),
     ("orders", "shop_id", "TEXT NOT NULL DEFAULT ''"), ("orders", "dispatch", "TEXT NOT NULL DEFAULT ''"),
     ("orders", "rider_id", "TEXT NOT NULL DEFAULT ''"),
+    ("shops", "pw_hash", "TEXT NOT NULL DEFAULT ''"),     # a password the shop chose itself (scrypt); '' = random one only
     ("shops", "listed", "INTEGER NOT NULL DEFAULT 1"), ("shops", "paid_until", "TEXT NOT NULL DEFAULT ''"),
     ("shops", "plan_kind", "TEXT NOT NULL DEFAULT ''"), ("shops", "remind_sent", "TEXT NOT NULL DEFAULT ''"),
     ("shops", "delivery_by", "TEXT NOT NULL DEFAULT 'shop'"), ("shops", "address", "TEXT NOT NULL DEFAULT ''"),
@@ -157,6 +158,24 @@ def today_th() -> date:
 
 def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+def make_password(pw: str) -> str:
+    """A password a person chose: salted scrypt (slow on purpose, unlike the long random tokens)."""
+    salt = secrets.token_bytes(16)
+    h = hashlib.scrypt(pw.encode(), salt=salt, n=2**14, r=8, p=1)
+    return f"scrypt${salt.hex()}${h.hex()}"
+
+
+def check_password(pw: str, stored: str) -> bool:
+    try:
+        kind, salt, h = stored.split("$")
+    except ValueError:
+        return False
+    if kind != "scrypt":
+        return False
+    got = hashlib.scrypt(pw.encode(), salt=bytes.fromhex(salt), n=2**14, r=8, p=1)
+    return secrets.compare_digest(got.hex(), h)
 
 STATUSES = ("awaiting_payment", "new", "cooking", "delivering", "done", "cancelled")
 ACTIVE = ("new", "cooking", "delivering")
@@ -237,10 +256,24 @@ class FoodDB:
             self._conn.commit()
             return cur.rowcount == 1
 
+    def shop_secrets(self, shop_id: str) -> tuple[str, str] | None:
+        """(token_hash, pw_hash) -- for checking a password, never sent anywhere."""
+        with self._lock:
+            r = self._conn.execute("SELECT token_hash, pw_hash FROM shops WHERE id = ?", (shop_id,)).fetchone()
+        return (r["token_hash"], r["pw_hash"]) if r else None
+
+    def set_shop_password(self, shop_id: str, pw: str) -> None:
+        """The shop's own password replaces the random one (which stops working)."""
+        with self._lock:
+            self._conn.execute("UPDATE shops SET pw_hash = ?, token_hash = ? WHERE id = ?",
+                               (make_password(pw), hash_token(secrets.token_urlsafe(24)), shop_id))
+            self._conn.commit()
+
     def reset_shop_token(self, shop_id: str) -> str | None:
+        """The owner's reset: a new random password, and the shop's own one (if any) is dropped."""
         token = secrets.token_urlsafe(12)
         with self._lock:
-            cur = self._conn.execute("UPDATE shops SET token_hash = ? WHERE id = ?", (hash_token(token), shop_id))
+            cur = self._conn.execute("UPDATE shops SET token_hash = ?, pw_hash = '' WHERE id = ?", (hash_token(token), shop_id))
             self._conn.commit()
         return token if cur.rowcount == 1 else None
 
@@ -757,6 +790,7 @@ def _shop(r) -> dict | None:
         return None
     d = dict(r)
     d.pop("token_hash", None)
+    d["has_own_password"] = bool(d.pop("pw_hash", ""))
     return d
 
 

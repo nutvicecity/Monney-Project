@@ -6,6 +6,7 @@ own dashboard password and only ever sees its own orders and menu.
 """
 
 import asyncio
+import dataclasses
 import hmac
 import io
 import json
@@ -27,7 +28,7 @@ from pydantic import BaseModel, Field
 from ..config import Settings, load_settings
 from ..line_api import LineClient, verify_signature
 from ..omise import OmiseClient, OmiseError
-from .db import ACTIVE, SHOP_ID, FoodDB
+from .db import ACTIVE, SHOP_ID, FoodDB, check_password, hash_token, make_password
 from . import backup, promptpay
 from .qr import to_png
 from .seed import seed_demo_menu
@@ -79,7 +80,19 @@ def build_service(settings: Settings) -> FoodService:
         log.warning("Omise OFF (need OMISE_SECRET_KEY=skey_... and PUBLIC_BASE_URL): PromptPay checkout disabled")
     if not settings.food_dev and not settings.liff_id:
         log.warning("LIFF_ID is not set: customers cannot open the app from LINE")
-    return FoodService(settings, db, line, omise)
+    svc = FoodService(settings, db, line, omise)
+    apply_system_settings(svc)
+    return svc
+
+
+# Settings the owner can change in the dashboard (saved in the database, they win over .env)
+SYSTEM_FIELDS = {"shop_name": "ชื่อระบบ", "promptpay_id": "เลขพร้อมเพย์", "admin_line_user_id": "LINE userId เจ้าของ"}
+
+
+def apply_system_settings(svc: FoodService) -> None:
+    over = {k: v for k in SYSTEM_FIELDS if (v := svc.db.kv_get("sys_" + k))}
+    if over:
+        svc.s = dataclasses.replace(svc.s, **over)
 
 
 async def reconcile_loop(svc: FoodService, every: float = 30.0) -> None:
@@ -235,30 +248,67 @@ def create_app(service: FoodService | None = None) -> FastAPI:
     def get_svc(request: Request) -> FoodService:
         return request.app.state.svc
 
-    def who_is(svc: FoodService, authorization: str) -> tuple[str, str] | None:
-        """(kind, id) for a dashboard password: platform owner, one shop, or one sales agent."""
+    login_cache: dict[str, tuple[float, str, str]] = {}   # hash of a "name:password" login -> (expires, kind, id)
+    login_fails: dict[str, list[float]] = {}              # wrong passwords per IP
+
+    def owner_password_active(svc: FoodService) -> bool:
+        """The owner chose a password in the dashboard and has not changed ADMIN_TOKEN since (changing it = reset)."""
+        return bool(svc.db.kv_get("owner_pw")) and svc.db.kv_get("owner_pw_env") == hash_token(svc.s.admin_token)
+
+    def who_is(svc: FoodService, authorization: str, ip: str = "") -> tuple[str, str] | None:
+        """(kind, id) for a dashboard login: platform owner, one shop, or one sales agent.
+        Accepts a random password as before, or "name:password" for a password chosen in the dashboard
+        ("admin" for the owner, the shop id for a shop)."""
         given = authorization.removeprefix("Bearer ").strip() if authorization.startswith("Bearer ") else ""
-        platform = svc.s.admin_token
-        if platform and given and hmac.compare_digest(given.encode(), platform.encode()):
-            return "platform", ""
-        shop = svc.db.shop_by_token(given)
-        if shop is not None and shop["active"]:
-            return "shop", shop["id"]
-        agent = svc.db.agent_by_token(given)
-        if agent is not None and agent["active"]:
-            return "agent", agent["id"]
-        return None
+        if not given:
+            return None
+        t = time.time()
+        fails = [x for x in login_fails.get(ip, []) if t - x < 900]
+        if len(fails) >= 30:
+            raise FoodError(429, "ใส่รหัสผิดหลายครั้งเกินไป รอ 15 นาทีแล้วลองใหม่")
+        found = None
+        if ":" in given:
+            key = hash_token(given)
+            hit = login_cache.get(key)
+            if hit and hit[0] > t and (owner_password_active(svc) if hit[1] == "platform" else
+                                       bool((sh := svc.db.shop(hit[2])) and sh["active"])):
+                found = hit[1], hit[2]
+            else:
+                user, _, pw = given.partition(":")
+                if user == "admin":
+                    if owner_password_active(svc) and check_password(pw, svc.db.kv_get("owner_pw")):
+                        found = "platform", ""
+                else:
+                    shop, sec = svc.db.shop(user), svc.db.shop_secrets(user)
+                    if shop and shop["active"] and sec and sec[1] and check_password(pw, sec[1]):
+                        found = "shop", shop["id"]
+                if found:
+                    login_cache[key] = (t + 600, *found)
+        if found is None:  # an old random password (these never hold ":" unless ADMIN_TOKEN was typed that way)
+            platform = svc.s.admin_token
+            if platform and not owner_password_active(svc) and hmac.compare_digest(given.encode(), platform.encode()):
+                found = "platform", ""
+            elif (shop := svc.db.shop_by_token(given)) is not None and shop["active"]:
+                found = "shop", shop["id"]
+            elif (agent := svc.db.agent_by_token(given)) is not None and agent["active"]:
+                found = "agent", agent["id"]
+        if found is None:
+            login_fails[ip] = [*fails, t]
+        return found
+
+    def client_ip(request: Request) -> str:
+        return request.client.host if request.client else ""
 
     def admin_role(request: Request, authorization: str = Header(default="")) -> dict:
         """Who is on the dashboard: the platform owner (shop=None, sees every shop) or a single shop.
         A sales agent's password is deliberately NOT accepted here, so it opens nothing but /agent."""
-        found = who_is(request.app.state.svc, authorization)
+        found = who_is(request.app.state.svc, authorization, client_ip(request))
         if found is None or found[0] == "agent":
             raise HTTPException(status_code=401, detail="unauthorized")
         return {"shop": found[1] or None}
 
     def agent_role(request: Request, authorization: str = Header(default="")) -> str:
-        found = who_is(request.app.state.svc, authorization)
+        found = who_is(request.app.state.svc, authorization, client_ip(request))
         if found is None or found[0] != "agent":
             raise HTTPException(status_code=401, detail="unauthorized")
         return found[1]
@@ -333,6 +383,32 @@ def create_app(service: FoodService | None = None) -> FastAPI:
         """A printable sign that says "scan to join" around the QR (put it on a counter, hand it out)."""
         q = escape(apply_ref(svc, ref), quote=True)
         return HTMLResponse(POSTER.replace("{QR}", f"/api/food/apply-qr.png?ref={q}").replace("{LINK}", escape(apply_link(svc, ref))))
+
+    class SystemIn(BaseModel):
+        shop_name: str | None = Field(default=None, max_length=60)
+        promptpay_id: str | None = Field(default=None, max_length=40)
+        admin_line_user_id: str | None = Field(default=None, max_length=60)
+
+    @app.get("/admin/food/system", dependencies=[Depends(require_platform)])
+    async def get_system(svc: FoodService = Depends(get_svc)):
+        return {k: getattr(svc.s, k) for k in SYSTEM_FIELDS}
+
+    @app.put("/admin/food/system", dependencies=[Depends(require_platform)])
+    async def put_system(body: SystemIn, svc: FoodService = Depends(get_svc)):
+        for k, v in body.model_dump(exclude_none=True).items():
+            v = v.strip()
+            if k == "promptpay_id" and v and len(re.sub(r"\D", "", v)) not in (10, 11, 13, 15):
+                raise FoodError(400, "เลขพร้อมเพย์ต้องเป็นเบอร์มือถือ 10 หลัก หรือเลขบัตรประชาชน 13 หลัก")
+            if k == "shop_name" and not v:
+                raise FoodError(400, "ชื่อระบบห้ามว่าง")
+            if k == "admin_line_user_id" and v and not re.fullmatch(r"U[0-9a-f]{32}", v):
+                raise FoodError(400, "LINE userId ต้องขึ้นต้นด้วย U ตามด้วยตัวอักษร/ตัวเลข 32 ตัว")
+            # empty = go back to the value in .env
+            svc.db.kv_set("sys_" + k, v)
+            if not v:
+                svc.s = dataclasses.replace(svc.s, **{k: getattr(load_settings(), k)})
+        apply_system_settings(svc)
+        return {k: getattr(svc.s, k) for k in SYSTEM_FIELDS}
 
     @app.get("/admin/food/backup", dependencies=[Depends(require_platform)])
     async def download_backup(svc: FoodService = Depends(get_svc)):
@@ -445,14 +521,15 @@ def create_app(service: FoodService | None = None) -> FastAPI:
 
     # ---- dashboard API (Bearer = ADMIN_TOKEN or a shop's own password) --
     @app.get("/admin/food/me")
-    async def admin_me(authorization: str = Header(default=""), svc: FoodService = Depends(get_svc)):
-        found = who_is(svc, authorization)
+    async def admin_me(request: Request, authorization: str = Header(default=""), svc: FoodService = Depends(get_svc)):
+        found = who_is(svc, authorization, client_ip(request))
         if found is None:
             raise HTTPException(status_code=401, detail="unauthorized")
         kind, ident = found
         shop = svc.db.shop(ident) if kind == "shop" else None
         pending = svc.db.payments("pending", shop["id"]) if shop else []
-        return {"kind": kind, "platform": kind == "platform", "shop": shop and {**shop, "plan": svc.plan_info(shop)},
+        login = "admin" if kind == "platform" else ident if kind == "shop" else ""
+        return {"kind": kind, "platform": kind == "platform", "login": login, "shop": shop and {**shop, "plan": svc.plan_info(shop)},
                 "pay": {"promptpay_id": svc.s.promptpay_id, "qr": bool(re.sub(r"\D", "", svc.s.promptpay_id)), "price": PLAN_PRICE, "pending": bool(pending)} if shop else None,
                 "agent": svc.db.agent(ident) if kind == "agent" else None,
                 "refer": {"link": apply_link(svc, "shop:" + shop["id"]), "ref": "shop:" + shop["id"],
@@ -560,6 +637,36 @@ def create_app(service: FoodService | None = None) -> FastAPI:
             raise FoodError(409, "ร้านนี้ตั้งค่าส่งเอง (เปลี่ยนได้ที่ ตั้งค่าร้าน)")
         await svc.call_rider(order_id)
         return order_view(svc.db.order(order_id), svc, for_shop=True)
+
+    class PasswordIn(BaseModel):
+        current: str = Field(max_length=200)
+        new: str = Field(min_length=8, max_length=64)
+
+    @app.post("/admin/food/password")
+    async def change_password(body: PasswordIn, role: dict = Depends(admin_role), svc: FoodService = Depends(get_svc)):
+        """Choose your own password (owner or shop). The random one stops working; log in with name + password."""
+        new = body.new.strip()
+        if len(new) < 8 or new != body.new:
+            raise FoodError(400, "รหัสใหม่ต้องยาวอย่างน้อย 8 ตัว และไม่มีช่องว่างหน้า/หลัง")
+        cur = body.current.strip()
+        if role["shop"] is None:
+            ok = check_password(cur, svc.db.kv_get("owner_pw")) if owner_password_active(svc) else \
+                bool(svc.s.admin_token) and hmac.compare_digest(cur.encode(), svc.s.admin_token.encode())
+            if not ok:
+                raise FoodError(403, "รหัสเดิมไม่ถูกต้อง")
+            svc.db.kv_set("owner_pw", make_password(new))
+            svc.db.kv_set("owner_pw_env", hash_token(svc.s.admin_token))
+            login = "admin"
+        else:
+            sid = role["shop"]
+            token_hash, pw_hash = svc.db.shop_secrets(sid)
+            ok = check_password(cur, pw_hash) if pw_hash else hmac.compare_digest(hash_token(cur), token_hash)
+            if not ok:
+                raise FoodError(403, "รหัสเดิมไม่ถูกต้อง")
+            svc.db.set_shop_password(sid, new)
+            login = sid
+        login_cache.clear()
+        return {"ok": True, "login": login}
 
     # ---- referral applications: the owner approves shops that arrived through a link ----
     @app.get("/admin/food/applications", dependencies=[Depends(require_platform)])
@@ -732,6 +839,7 @@ def create_app(service: FoodService | None = None) -> FastAPI:
 
     @app.post("/admin/food/shops/{shop_id}/password", dependencies=[Depends(require_platform)])
     async def reset_password(shop_id: str, svc: FoodService = Depends(get_svc)):
+        login_cache.clear()
         token = svc.db.reset_shop_token(shop_id)
         if token is None:
             raise HTTPException(status_code=404)

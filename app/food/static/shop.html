@@ -32,6 +32,11 @@ h1{font-family:'Noto Serif Thai',serif;font-size:22px;margin:0;flex:1}
 .btn{height:44px;border-radius:12px;border:0;background:var(--gold);color:var(--bg);font-weight:600;padding:0 16px}
 .btn.ghost{background:none;border:1px solid var(--line2);color:var(--cream);font-weight:400}
 .btn.danger{background:none;border:1px solid #8A4A3C;color:#F2A28F;font-weight:400}
+details.fold>summary{cursor:pointer;list-style:none;font-weight:600;display:flex;justify-content:space-between;align-items:center;min-height:28px}
+details.fold>summary::-webkit-details-marker{display:none}
+details.fold>summary::after{content:'▾';opacity:.6}details.fold[open]>summary::after{content:'▴'}
+details.fold[open]>summary{margin-bottom:8px}
+.delbox{border:2px solid #C81E1E;border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px;background:rgba(200,30,30,.06)}
 .field{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;color:var(--cream);outline:none;width:100%}
 select.field{appearance:auto}
 input[type=date]{color-scheme:dark}
@@ -77,7 +82,7 @@ input[type=date]{color-scheme:light}
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>'฿'+Number(n).toLocaleString('th-TH');
-let agentsCache=[],token=sessionStorage.shopToken||'',tab='active',timer,known=new Set(),first=true,audio,who=null,menuShop='',shopsCache=[];
+let agentsCache=[],token=store('shopToken')||'',tab='active',timer,known=new Set(),first=true,audio,who=null,menuShop='',shopsCache=[];
 async function api(path,opts={}){
   const r=await fetch(path,{...opts,headers:{'Content-Type':'application/json',Authorization:'Bearer '+token}});
   const j=await r.json().catch(()=>({}));
@@ -85,8 +90,30 @@ async function api(path,opts={}){
   if(!r.ok)throw new Error(j.error||j.detail||('ผิดพลาด '+r.status));
   return j;
 }
-function logout(){token='';who=null;sessionStorage.removeItem('shopToken');clearInterval(timer);render()}
-function login(){token=$('tk').value.trim();sessionStorage.shopToken=token;render()}
+function store(k){try{return localStorage.getItem(k)||sessionStorage.getItem(k)}catch(e){return ''}}
+function keep(t){try{if(localStorage.getItem('shopToken')){localStorage.setItem('shopToken',t)}else{sessionStorage.setItem('shopToken',t)}}catch(e){}}
+function logout(){token='';who=null;try{sessionStorage.removeItem('shopToken');localStorage.removeItem('shopToken')}catch(e){}clearInterval(timer);render()}
+function login(){const u=$('tu').value.trim(),p=$('tk').value.trim();if(!p)return;token=u?u+':'+p:p;
+  try{if($('rm').checked){localStorage.setItem('shopToken',token);sessionStorage.removeItem('shopToken')}else{sessionStorage.setItem('shopToken',token);localStorage.removeItem('shopToken')}}catch(e){}
+  render()}
+function pwBox(){
+  const l=who&&who.login;if(!l)return '';
+  return `<div class="card" style="margin-bottom:12px"><b>ตั้งรหัสผ่านเอง</b>
+    <div class="muted" style="line-height:1.7">ต่อไปเข้าระบบด้วย ชื่อผู้ใช้ <b style="color:var(--cream);user-select:all">${esc(l)}</b> + รหัสที่ตั้งเอง (รหัสสุ่มเดิมจะใช้ไม่ได้)<br>รหัสใหม่อย่างน้อย 8 ตัว ห้ามใช้รหัสง่าย ๆ อย่าง 12345678</div>
+    <input id="pwOld" class="field" type="password" placeholder="รหัสปัจจุบัน" autocomplete="current-password">
+    <input id="pwNew" class="field" type="password" placeholder="รหัสใหม่ (อย่างน้อย 8 ตัว)" autocomplete="new-password">
+    <input id="pwNew2" class="field" type="password" placeholder="พิมพ์รหัสใหม่อีกครั้ง" autocomplete="new-password">
+    <button class="btn" onclick="changePw()">บันทึกรหัสใหม่</button></div>`;
+}
+async function changePw(){
+  const o=$('pwOld').value,n=$('pwNew').value,n2=$('pwNew2').value;
+  if(n.length<8)return alert('รหัสใหม่ต้องยาวอย่างน้อย 8 ตัว');
+  if(n!==n2)return alert('รหัสใหม่สองช่องไม่ตรงกัน');
+  if(/^(\d)\1+$|^12345678|^password$/i.test(n))return alert('รหัสนี้เดาง่ายเกินไป ตั้งใหม่อีกครั้ง');
+  try{const r=await api('/admin/food/password',{method:'POST',body:JSON.stringify({current:o,new:n})});
+    token=r.login+':'+n;keep(token);
+    alert('เปลี่ยนรหัสแล้ว\nต่อไปเข้าระบบด้วย\nชื่อผู้ใช้: '+r.login+'\nรหัสผ่าน: รหัสใหม่ที่ตั้ง');render()}catch(e){alert(e.message)}
+}
 function beep(){try{audio=audio||new AudioContext();const o=audio.createOscillator(),g=audio.createGain();o.connect(g);g.connect(audio.destination);o.frequency.value=880;g.gain.value=.15;o.start();o.stop(audio.currentTime+.25)}catch(e){}}
 const NEXT={new:['cooking','เริ่มปรุง'],cooking:['delivering',null],delivering:['done','เสร็จสิ้น']};
 async function callRider(id){try{await api(`/admin/food/orders/${id}/call-rider`,{method:'POST'});load()}catch(e){alert(e.message)}}
@@ -169,7 +196,7 @@ async function loadSettings(){
       <div class="row"><b>${sh.open?'🟢 เปิดรับออเดอร์':'🔴 ปิดรับออเดอร์'}</b><button class="btn ${sh.open?'danger':''}" onclick="putShop({open:${sh.open?0:1}})">${sh.open?'ปิดร้านชั่วคราว':'เปิดร้าน'}</button></div>
       <div style="border:1px solid var(--line2);border-radius:12px;padding:10px 12px">${planText(sh.plan)}</div>
       ${payBox()}
-      ${referBox()}
+      ${referBox()}${pwBox()}
       ${f('sName','ชื่อร้าน',sh.name)}${f('sTag','คำโปรย',sh.tagline)}${f('sAddr','ที่อยู่ร้าน (ให้ไรเดอร์มารับของ)',sh.address)}${f('sPhone','เบอร์โทรร้าน',sh.phone,'tel')}${f('sFee','ค่าส่ง (บาท)',sh.delivery_fee,'number')}
       <div><label class="muted" for="sBy">ใครเป็นคนส่ง</label><select id="sBy" class="field"><option value="shop" ${sh.delivery_by==='shop'?'selected':''}>ร้านส่งเอง</option><option value="rider" ${sh.delivery_by==='rider'?'selected':''}>ใช้ไรเดอร์ในระบบ (กดเรียกจากออเดอร์ได้)</option></select></div>
       ${f('sLine','LINE userId ที่รับแจ้งออเดอร์ใหม่ (พิมพ์ “ไอดีฉัน” ในแชทร้านเพื่อดู)',sh.line_user_id)}
@@ -229,9 +256,12 @@ async function confirmPay(id){if(!confirm('ตรวจยอดเข้าบ�
   try{const r=await api('/admin/food/payments/'+id+'/confirm',{method:'POST'});if(r.commission)alert('บันทึกส่วนแบ่งตัวแทน ฿'+r.commission.amount+' แล้ว');loadShops()}catch(e){alert(e.message);loadShops()}}
 async function rejectPay(id){if(!confirm('ยังไม่พบยอดโอน ปฏิเสธการแจ้งนี้?'))return;
   try{await api('/admin/food/payments/'+id+'/reject',{method:'POST'});loadShops()}catch(e){alert(e.message);loadShops()}}
-async function delShop(id,name){if(!confirm('ลบร้าน "'+name+'" ถาวร? เมนูและรูปของร้านจะหายทั้งหมด (ประวัติออเดอร์ยังอยู่) ย้อนกลับไม่ได้'))return;
-  if(prompt('พิมพ์รหัสร้านเพื่อยืนยัน: '+id)!==id)return;
-  try{await api('/admin/food/shops/'+id,{method:'DELETE'});loadShops()}catch(e){alert(e.message);loadShops()}}
+function delShop(id,name){const b=$('del_'+id);if(!b)return;
+  b.innerHTML=`<div class="delbox"><b>ลบร้าน "${esc(name)}" ถาวร?</b><div class="muted" style="line-height:1.6">เมนูและรูปของร้านจะหายทั้งหมด ย้อนกลับไม่ได้ (ประวัติออเดอร์ยังเก็บไว้)<br>ถ้าแค่อยากหยุดร้านชั่วคราว ให้กด "ซ่อนร้าน" แทน</div>
+    <div class="row" style="justify-content:flex-start;gap:8px"><button class="btn danger" style="border-width:2px" onclick="delShopGo('${esc(id)}',this)">ใช่ ลบเลย</button><button class="btn ghost" onclick="$('del_${esc(id)}').innerHTML=''">ยกเลิก</button></div></div>`;
+  b.scrollIntoView({block:'center',behavior:'smooth'})}
+async function delShopGo(id,btn){btn.disabled=true;btn.textContent='กำลังลบ...';
+  try{await api('/admin/food/shops/'+id,{method:'DELETE'});alert('ลบร้านแล้ว');loadShops()}catch(e){alert(e.message);loadShops()}}
 async function approveApp(id){if(!confirm('อนุมัติและสร้างร้านนี้? ร้านจะอยู่ใต้ตัวแทนคนเดียวกับร้านที่แนะนำ'))return;
   try{const r=await api('/admin/food/applications/'+id+'/approve',{method:'POST',body:'{}'});prompt('สร้างร้านแล้ว รหัสผ่านร้าน (แสดงครั้งเดียว ส่งให้เจ้าของร้านเอง):\nรหัสร้าน: '+r.shop.id,r.password);loadShops()}catch(e){alert(e.message);loadShops()}}
 async function rejectApp(id){if(!confirm('ปฏิเสธใบสมัครนี้?'))return;
@@ -301,34 +331,53 @@ async function loadShops(){
   try{
     shopsCache=await api('/admin/food/shops');agentsCache=await api('/admin/food/agents');const pays=await api('/admin/food/payments');const apps=await api('/admin/food/applications');$('stats').innerHTML='';
     const f=(id,ph,extra='')=>`<input id="${id}" class="field" placeholder="${ph}" ${extra}>`;
+    const sc=s=>`<div class="card"><div class="row"><b>${esc(s.name)}</b><span class="badge ${s.active&&s.open?'':'warn'}">${!s.active?'ซ่อนอยู่':s.open?'เปิด':'ปิดชั่วคราว'}</span></div>
+        <div class="muted">ชื่อผู้ใช้ร้าน: <b style="user-select:all">${esc(s.id)}</b> · วันนี้ ${s.stats.orders_today} ออเดอร์ · ${fmt(s.stats.sales_today)}</div>
+        <div>${planText(s.plan)}</div>
+        <div class="row" style="justify-content:flex-start;flex-wrap:wrap;gap:8px">
+          <button class="btn" onclick="renew('${esc(s.id)}')">+ ต่ออายุ</button>
+          <button class="btn ghost" onclick="editShop('${esc(s.id)}')">แก้ข้อมูลร้าน</button>
+          <button class="btn ghost" onclick="copyText('${esc(location.origin)}/food?shop=${esc(s.id)}')">คัดลอกลิงก์ร้าน</button></div>
+        <details class="fold"><summary class="muted">ตัวเลือกเพิ่มเติม (ซ่อน/ลบร้าน, รหัสผ่าน, ตัวแทน)</summary>
+          <div style="display:flex;flex-direction:column;gap:10px">
+          <div class="row" style="justify-content:flex-start;flex-wrap:wrap;gap:8px">
+            <button class="btn ghost" onclick="patchShop('${esc(s.id)}',{active:${s.active?0:1}})">${s.active?'ซ่อนร้าน (หยุดชั่วคราว)':'แสดงร้าน'}</button>
+            <button class="btn ghost" onclick="resetPw('${esc(s.id)}')">รีเซ็ตรหัสผ่านร้าน</button>
+            <button class="btn ghost" onclick="patchShop('${esc(s.id)}',{online_pay:${s.online_pay?0:1}})">พร้อมเพย์ผ่านระบบ: ${s.online_pay?'เปิด':'ปิด'}</button></div>
+          <div class="row" style="justify-content:flex-start;flex-wrap:wrap"><label class="muted" for="pu_${esc(s.id)}">จ่ายถึงวันที่</label>
+            <input id="pu_${esc(s.id)}" type="date" class="field" style="width:170px" value="${esc(s.paid_until)}">
+            <button class="btn ghost" onclick="patchShop('${esc(s.id)}',{paid_until:$('pu_${esc(s.id)}').value})">บันทึกวันที่</button></div>
+          <div class="row" style="justify-content:flex-start;flex-wrap:wrap"><label class="muted" for="ag_${esc(s.id)}">ตัวแทนขาย</label>
+            <select id="ag_${esc(s.id)}" class="field" style="width:220px" onchange="patchShop('${esc(s.id)}',{agent_id:this.value})"><option value="">— ไม่มี —</option>${agentsCache.map(a=>`<option value="${esc(a.id)}" ${a.id===s.agent_id?'selected':''}>${esc(a.name)} (฿${a.rate}/เดือน)</option>`).join('')}</select></div>
+          <button class="btn danger" style="align-self:flex-start" onclick="delShop('${esc(s.id)}','${esc(s.name)}')">🗑 ลบร้านนี้</button>
+          </div></details>
+        <div id="del_${esc(s.id)}"></div></div>`;
     $('list').innerHTML=`<div style="grid-column:1/-1;display:flex;flex-direction:column;gap:12px">
-      <div class="card"><b>QR ให้ร้านสมัครเอง</b><div class="muted" style="line-height:1.7">ร้านที่สมัครผ่าน QR นี้ไม่มีตัวแทนขาย (ตรงถึงคุณ) ใบสมัครจะขึ้นในหน้านี้ให้กดอนุมัติ ถ้าอยากให้นับเป็นของตัวแทน ให้ใช้ QR ในหน้าของตัวแทนแทน</div>${qrBlock(who.refer?.link||location.origin+'/apply')}</div>
-      <div class="card"><b>สำรองข้อมูล (backup)</b><div class="muted" style="line-height:1.7">เซิร์ฟเวอร์สำรองข้อมูลเองทุกคืนตี 3 (เก็บ 14 วัน) กดปุ่มนี้เพื่อดาวน์โหลดสำเนาทั้งหมด (ร้าน เมนู ออเดอร์ รูป) เก็บไว้ในเครื่องหรือ Google Drive อย่างน้อยสัปดาห์ละครั้ง ไฟล์นี้มีข้อมูลลูกค้า เก็บเป็นความลับ</div>
-        <button class="btn" onclick="downloadBackup(this)">ดาวน์โหลด backup ตอนนี้</button></div>
-      <div class="card"><b>เพิ่มร้านใหม่</b>
-        ${f('nsId','รหัสร้าน (a-z 0-9 -) เช่น kaomankai — ใช้ในลิงก์','maxlength="30"')}${f('nsName','ชื่อร้าน','maxlength="60"')}${f('nsTag','คำโปรย (ไม่บังคับ)','maxlength="100"')}
-        <button class="btn" onclick="addShop()">สร้างร้านและรหัสผ่าน</button><div id="newShop"></div></div>
       ${apps.length?`<div class="card" style="border-color:#8A6A2E"><b>🆕 ใบสมัครร้านใหม่ (${apps.length})</b>${apps.map(a=>`<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line);flex-wrap:wrap"><span>${esc(a.name)} · ${esc(a.phone)}<br><span class="muted">${a.ref_name?'แนะนำโดยร้าน '+esc(a.ref_name):'ลิงก์ตัวแทนโดยตรง'} · ${a.agent_id?'ตัวแทน '+esc(a.agent_name||a.agent_id):'ไม่มีตัวแทน'}${a.note?' · '+esc(a.note):''}</span></span><span><button class="btn" onclick="approveApp(${a.id})">อนุมัติ</button> <button class="btn danger" onclick="rejectApp(${a.id})">ปฏิเสธ</button></span></div>`).join('')}</div>`:''}
       ${pays.length?`<div class="card" style="border-color:#8A6A2E"><b>💸 แจ้งโอนรอตรวจ (${pays.length})</b>${pays.map(p=>`<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line);flex-wrap:wrap"><span>${esc(p.shop_name||p.shop_id)} · ${fmt(p.amount)}${p.note?' · <span class="muted">'+esc(p.note)+'</span>':''}<br><span class="muted">${new Date(p.created_at).toLocaleString('th-TH')}</span></span><span><button class="btn" onclick="confirmPay(${p.id})">ยืนยัน + ต่ออายุ</button> <button class="btn ghost" onclick="rejectPay(${p.id})">ไม่พบยอด</button></span></div>`).join('')}</div>`:''}
-      ${shopsCache.map(s=>`<div class="card"><div class="row"><b>${esc(s.name)} <span class="muted">(${esc(s.id)})</span></b><span class="badge ${s.active&&s.open?'':'warn'}">${!s.active?'ซ่อนอยู่':s.open?'เปิด':'ปิดชั่วคราว'}</span></div>
-        <div class="muted">วันนี้ ${s.stats.orders_today} ออเดอร์ · ${fmt(s.stats.sales_today)} · ทำอยู่ ${s.stats.active_orders}</div>
-        <div style="border:1px solid var(--line2);border-radius:12px;padding:10px 12px">${planText(s.plan)}
-          <div class="row" style="justify-content:flex-start;margin-top:8px;flex-wrap:wrap"><label class="muted" for="pu_${esc(s.id)}">จ่ายถึงวันที่</label>
-            <input id="pu_${esc(s.id)}" type="date" class="field" style="width:170px" value="${esc(s.paid_until)}">
-            <button class="btn ghost" onclick="patchShop('${esc(s.id)}',{paid_until:$('pu_${esc(s.id)}').value})">บันทึกวันที่</button>
-            <button class="btn" onclick="renew('${esc(s.id)}')">+ ต่ออายุ</button></div>
-          <div class="row" style="justify-content:flex-start;margin-top:8px"><label class="muted" for="ag_${esc(s.id)}">ตัวแทนขาย</label>
-            <select id="ag_${esc(s.id)}" class="field" style="width:220px" onchange="patchShop('${esc(s.id)}',{agent_id:this.value})"><option value="">— ไม่มี —</option>${agentsCache.map(a=>`<option value="${esc(a.id)}" ${a.id===s.agent_id?'selected':''}>${esc(a.name)} (฿${a.rate}/เดือน)</option>`).join('')}</select></div></div>
-        <div class="muted">ลิงก์ร้าน: <span style="user-select:all;color:var(--gold)">${esc(location.origin)}/food?shop=${esc(s.id)}</span></div>
-        <div class="row" style="justify-content:flex-start;flex-wrap:wrap">
-          <button class="btn ghost" onclick="patchShop('${esc(s.id)}',{active:${s.active?0:1}})">${s.active?'ซ่อนร้าน':'แสดงร้าน'}</button>
-          <button class="btn ghost" onclick="patchShop('${esc(s.id)}',{online_pay:${s.online_pay?0:1}})">พร้อมเพย์ผ่านระบบ: ${s.online_pay?'เปิด':'ปิด'}</button>
-          <button class="btn ghost" onclick="editShop('${esc(s.id)}')">แก้ชื่อ/ข้อมูลร้าน</button>
-          <button class="btn ghost" onclick="resetPw('${esc(s.id)}')">รีเซ็ตรหัสผ่านร้าน</button>
-          <button class="btn danger" onclick="delShop('${esc(s.id)}','${esc(s.name)}')">ลบร้าน</button></div></div>`).join('')}</div>`;
+      <div class="row"><b style="font-size:18px">ร้านทั้งหมด (${shopsCache.length})</b><button class="btn" onclick="const d=$('addFold');d.open=true;d.scrollIntoView({behavior:'smooth'});$('nsId').focus()">+ เพิ่มร้าน</button></div>
+      ${shopsCache.map(sc).join('')}
+      <b style="font-size:18px;margin-top:8px">เครื่องมือ</b>
+      <details id="sysFold" class="card fold" ontoggle="if(this.open)loadSys()"><summary>⚙️ ตั้งค่าระบบ (ชื่อ · พร้อมเพย์ · LINE ของฉัน)</summary>
+        <label class="muted" for="sysName">ชื่อระบบ (โชว์บนหน้าลูกค้าและหลังร้าน)</label><input id="sysName" class="field" maxlength="60">
+        <label class="muted" for="sysPp">เลขพร้อมเพย์ที่ร้านโอนค่าแพ็กเกจเข้า (เบอร์มือถือหรือเลขบัตร ปชช.)</label><input id="sysPp" class="field" inputmode="numeric" maxlength="40">
+        <label class="muted" for="sysLine">LINE userId ของฉัน (รับแจ้งเตือนใบสมัคร/แจ้งโอน) ขึ้นต้นด้วย U</label><input id="sysLine" class="field" maxlength="60" autocapitalize="off">
+        <button class="btn" onclick="saveSys()">บันทึก</button></details>
+      <details id="addFold" class="card fold"><summary>➕ เพิ่มร้านใหม่</summary>
+        ${f('nsName','ชื่อร้าน เช่น ข้าวมันไก่ป้าแดง','maxlength="60"')}${f('nsId','ชื่อผู้ใช้ร้าน (อังกฤษตัวเล็ก/ตัวเลข) เช่น kaomankai','maxlength="30" autocapitalize="off"')}
+        <div class="muted" style="font-size:13px">ชื่อผู้ใช้ร้านใช้เข้าหลังร้านและอยู่ในลิงก์ร้าน เปลี่ยนทีหลังไม่ได้</div>
+        ${f('nsTag','คำโปรย (ไม่บังคับ)','maxlength="100"')}
+        <button class="btn" onclick="addShop()">สร้างร้าน</button><div id="newShop"></div></details>
+      <details class="card fold"><summary>📱 QR ให้ร้านสมัครเอง</summary><div class="muted" style="line-height:1.7">ร้านที่สมัครผ่าน QR นี้ไม่มีตัวแทนขาย (ตรงถึงคุณ) ใบสมัครจะขึ้นในหน้านี้ให้กดอนุมัติ ถ้าอยากให้นับเป็นของตัวแทน ให้ใช้ QR ในหน้าของตัวแทนแทน</div>${qrBlock(who.refer?.link||location.origin+'/apply')}</details>
+      <details class="card fold"><summary>🔑 ตั้งรหัสผ่านของฉัน</summary>${pwBox().replace(/^<div class="card"[^>]*>/,'<div style="display:flex;flex-direction:column;gap:8px">')}</details>
+      <details class="card fold"><summary>💾 สำรองข้อมูล (backup)</summary><div class="muted" style="line-height:1.7">เซิร์ฟเวอร์สำรองข้อมูลเองทุกคืนตี 3 (เก็บ 14 วัน) กดปุ่มนี้เพื่อดาวน์โหลดสำเนาทั้งหมด (ร้าน เมนู ออเดอร์ รูป) เก็บไว้ในเครื่องหรือ Google Drive อย่างน้อยสัปดาห์ละครั้ง ไฟล์นี้มีข้อมูลลูกค้า เก็บเป็นความลับ</div>
+        <button class="btn" onclick="downloadBackup(this)">ดาวน์โหลด backup ตอนนี้</button></details>
+    </div>`;
     $('err').textContent='';
   }catch(e){$('err').textContent=e.message}
 }
+async function loadSys(){try{const r=await api('/admin/food/system');$('sysName').value=r.shop_name||'';$('sysPp').value=r.promptpay_id||'';$('sysLine').value=r.admin_line_user_id||''}catch(e){alert(e.message)}}
+async function saveSys(){try{await api('/admin/food/system',{method:'PUT',body:JSON.stringify({shop_name:$('sysName').value,promptpay_id:$('sysPp').value,admin_line_user_id:$('sysLine').value})});alert('บันทึกแล้ว (ชื่อระบบจะเปลี่ยนเมื่อเปิดหน้าใหม่)')}catch(e){alert(e.message)}}
 async function addShop(){
   try{
     const r=await api('/admin/food/shops',{method:'POST',body:JSON.stringify({id:$('nsId').value.trim(),name:$('nsName').value.trim(),tagline:$('nsTag').value.trim()})});
@@ -350,7 +399,7 @@ async function resetPw(id){if(!confirm('รีเซ็ตรหัสผ่า�
   try{const r=await api('/admin/food/shops/'+id+'/password',{method:'POST'});prompt('รหัสผ่านใหม่ (แสดงครั้งเดียว) คัดลอกไปส่งให้ร้าน:',r.password)}catch(e){alert(e.message)}}
 function setTab(t){tab=t;render()}
 async function render(){
-  if(!token){document.body.innerHTML=`<div class="login"><h1>หลังร้าน ${esc((window.APP_CONFIG||{}).shop||'')}</h1><input id="tk" class="field" type="password" placeholder="รหัสผ่านร้าน" onkeydown="if(event.key==='Enter')login()"><button class="btn" onclick="login()">เข้าสู่ระบบ</button><div class="err" id="err"></div></div>`;return}
+  if(!token){document.body.innerHTML=`<div class="login"><h1>หลังร้าน ${esc((window.APP_CONFIG||{}).shop||'')}</h1><input id="tu" class="field" placeholder="ชื่อผู้ใช้ (admin หรือรหัสร้าน เช่น tumsap)" autocapitalize="off" autocomplete="username"><input id="tk" class="field" type="password" placeholder="รหัสผ่าน" autocomplete="current-password" onkeydown="if(event.key==='Enter')login()"><label class="muted" style="display:flex;gap:8px;align-items:center"><input id="rm" type="checkbox"> จำฉันไว้ในเครื่องนี้ (ใช้เฉพาะมือถือของตัวเอง)</label><button class="btn" onclick="login()">เข้าสู่ระบบ</button><div class="muted" style="font-size:13px;line-height:1.6">ถ้ายังใช้รหัสสุ่มที่ได้จากผู้ดูแล เว้นชื่อผู้ใช้ว่างไว้</div><div class="err" id="err"></div></div>`;return}
   if(!who){try{who=await api('/admin/food/me')}catch(e){return}}
   if(who.kind==='agent'){try{await renderAgent()}catch(e){logout()}return}
   const title=platform()?'ผู้ดูแลระบบ · '+esc((window.APP_CONFIG||{}).shop||''):'หลังร้าน · '+esc(who.shop.name);
