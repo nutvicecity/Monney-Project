@@ -29,7 +29,7 @@
   - ตั้งค่าระบบในแดชบอร์ด (ไม่ต้องเข้า Console): แท็บ ร้านทั้งหมด → ⚙️ ตั้งค่าระบบ = ชื่อระบบ, เลขพร้อมเพย์, LINE userId เจ้าของ (เก็บใน kv `sys_*` ชนะค่าใน .env; เว้นว่าง = กลับไปใช้ .env)
   - ลืมรหัส: ร้าน → เจ้าของกดรีเซ็ตรหัสร้าน; เจ้าของ → เปลี่ยน `ADMIN_TOKEN` ใน .env แล้ว `sh /opt/food/apply.sh` (รหัสที่ตั้งเองจะถูกยกเลิก ใช้ ADMIN_TOKEN ใหม่เข้า แล้วตั้งรหัสใหม่)
   - ลบร้านได้ (`DELETE /admin/food/shops/{id}`; ห้ามมีออเดอร์ค้าง, ห้ามลบร้านสุดท้าย) และแก้ชื่อ/ข้อมูลร้านจากหน้า "ร้านทั้งหมด"
-  - ร้านตัวอย่าง: `app/food/seed.py` (kaomankai, noodle, tea); ร้านจริง "เติมทรัพย์" (`tumsap`): `app/food/tumsap.py` + `real_photos/tumsap/` (60 เมนู: ชุดแรก 30 + ชุดที่ 2 อีก 30 รอรูปจาก brand/tumsap/menu-sheet-prompts-2.md). seed ไม่ทับรูปที่ร้านอัปโหลดเอง
+  - ร้านตัวอย่าง: `app/food/seed.py` (kaomankai, noodle, tea); ร้านจริง "เติมทรัพย์" (`tumsap`): `app/food/tumsap.py` + `real_photos/tumsap/` (60 เมนู: ชุดแรก 30 + ชุดที่ 2 อีก 30 มีรูปครบ สร้างจาก brand/tumsap/menu-sheet-prompts-2.md). seed ไม่ทับรูปที่ร้านอัปโหลดเอง
   - หน้าลูกค้ามีปุ่มย้อนกลับของมือถือ (history API)
   - สมัครร้านผ่าน QR: `/api/food/apply-qr.png?ref=` (ref ว่าง = ตรงถึงเจ้าของ ไม่มีตัวแทน, `shop:<id>`, `agent:<id>`), ใบปิดพิมพ์ `/apply/poster?ref=`; QR แสดงในหน้า ร้านทั้งหมด / ตั้งค่าร้าน / หน้าตัวแทน
   - backup: `app/food/backup.py` (zip = food.db + photos/), `deploy/backup.sh`, cron ติดตั้งโดย `update.sh`

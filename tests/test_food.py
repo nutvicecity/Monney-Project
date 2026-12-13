@@ -1070,11 +1070,11 @@ def test_tumsap_real_shop_setup_is_complete_and_repeatable(tmp_path):
     from app.food.tumsap import EXTRAS, MENU, PHOTOS, setup_tumsap
     db = FoodDB(str(tmp_path / "d.db"))
     assert len(MENU) == 60 and len({m[0] for m in MENU}) == 60
-    assert all((PHOTOS / f"{m[0]}.jpg").is_file() for m in MENU[:30])     # the second 30 wait for their AI photos
+    assert all((PHOTOS / f"{m[0]}.jpg").is_file() for m in MENU)
     token = setup_tumsap(db, tmp_path / "photos")
     assert token and db.shop("tumsap")["name"] == "เติมทรัพย์"
     items = db.menu("tumsap", include_hidden=True)
-    assert len(items) == 60 and all(i["img_url"].startswith("/media/food/tumsap/") for i in items[:30])
+    assert len(items) == 60 and all(i["img_url"].startswith("/media/food/tumsap/") for i in items)
     assert len(db.extras("tumsap", include_hidden=True)) == len(EXTRAS)
     db.upsert_item({"id": "tumsap.kapao-moo", "shop_id": "tumsap", "price": 55, "img_url": "/media/food/tumsap/own-1234abcd.jpg"})
     assert setup_tumsap(db, tmp_path / "photos") is None                       # second run: no new password
