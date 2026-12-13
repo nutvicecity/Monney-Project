@@ -358,6 +358,11 @@ async function loadShops(){
       <div class="row"><b style="font-size:18px">ร้านทั้งหมด (${shopsCache.length})</b><button class="btn" onclick="const d=$('addFold');d.open=true;d.scrollIntoView({behavior:'smooth'});$('nsId').focus()">+ เพิ่มร้าน</button></div>
       ${shopsCache.map(sc).join('')}
       <b style="font-size:18px;margin-top:8px">เครื่องมือ</b>
+      <details id="sysFold" class="card fold" ontoggle="if(this.open)loadSys()"><summary>⚙️ ตั้งค่าระบบ (ชื่อ · พร้อมเพย์ · LINE ของฉัน)</summary>
+        <label class="muted" for="sysName">ชื่อระบบ (โชว์บนหน้าลูกค้าและหลังร้าน)</label><input id="sysName" class="field" maxlength="60">
+        <label class="muted" for="sysPp">เลขพร้อมเพย์ที่ร้านโอนค่าแพ็กเกจเข้า (เบอร์มือถือหรือเลขบัตร ปชช.)</label><input id="sysPp" class="field" inputmode="numeric" maxlength="40">
+        <label class="muted" for="sysLine">LINE userId ของฉัน (รับแจ้งเตือนใบสมัคร/แจ้งโอน) ขึ้นต้นด้วย U</label><input id="sysLine" class="field" maxlength="60" autocapitalize="off">
+        <button class="btn" onclick="saveSys()">บันทึก</button></details>
       <details id="addFold" class="card fold"><summary>➕ เพิ่มร้านใหม่</summary>
         ${f('nsName','ชื่อร้าน เช่น ข้าวมันไก่ป้าแดง','maxlength="60"')}${f('nsId','ชื่อผู้ใช้ร้าน (อังกฤษตัวเล็ก/ตัวเลข) เช่น kaomankai','maxlength="30" autocapitalize="off"')}
         <div class="muted" style="font-size:13px">ชื่อผู้ใช้ร้านใช้เข้าหลังร้านและอยู่ในลิงก์ร้าน เปลี่ยนทีหลังไม่ได้</div>
@@ -371,6 +376,8 @@ async function loadShops(){
     $('err').textContent='';
   }catch(e){$('err').textContent=e.message}
 }
+async function loadSys(){try{const r=await api('/admin/food/system');$('sysName').value=r.shop_name||'';$('sysPp').value=r.promptpay_id||'';$('sysLine').value=r.admin_line_user_id||''}catch(e){alert(e.message)}}
+async function saveSys(){try{await api('/admin/food/system',{method:'PUT',body:JSON.stringify({shop_name:$('sysName').value,promptpay_id:$('sysPp').value,admin_line_user_id:$('sysLine').value})});alert('บันทึกแล้ว (ชื่อระบบจะเปลี่ยนเมื่อเปิดหน้าใหม่)')}catch(e){alert(e.message)}}
 async function addShop(){
   try{
     const r=await api('/admin/food/shops',{method:'POST',body:JSON.stringify({id:$('nsId').value.trim(),name:$('nsName').value.trim(),tagline:$('nsTag').value.trim()})});

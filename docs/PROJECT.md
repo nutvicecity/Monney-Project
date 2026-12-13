@@ -26,6 +26,7 @@
 - A: FastAPI + SQLite (`app/food/db.py` `FoodDB`), บริการ `service.py`, เส้นทาง `main.py`, หน้าเว็บ `static/{index,shop,apply,rider}.html`
   - ตาราง `applications` (ใบสมัครร้าน), ร้านมี `referred_by`/`agent_id`; รับรหัส: เจ้าของระบบ = `ADMIN_TOKEN` (ใน `/opt/food/.env`), ร้าน = รหัสร้าน, ตัวแทน = รหัสตัวแทน (`who_is()` ใน main.py)
   - ตั้งรหัสเองได้ (เจ้าของ + ร้าน): ปุ่ม "ตั้งรหัสผ่านเอง" → `POST /admin/food/password`; เข้าระบบด้วย ชื่อผู้ใช้ `admin` หรือรหัสร้าน + รหัสที่ตั้ง (ส่งเป็น `ชื่อ:รหัส`), เก็บแบบ scrypt (`shops.pw_hash`, kv `owner_pw`); ผิด 30 ครั้ง/15 นาที/IP = ล็อก
+  - ตั้งค่าระบบในแดชบอร์ด (ไม่ต้องเข้า Console): แท็บ ร้านทั้งหมด → ⚙️ ตั้งค่าระบบ = ชื่อระบบ, เลขพร้อมเพย์, LINE userId เจ้าของ (เก็บใน kv `sys_*` ชนะค่าใน .env; เว้นว่าง = กลับไปใช้ .env)
   - ลืมรหัส: ร้าน → เจ้าของกดรีเซ็ตรหัสร้าน; เจ้าของ → เปลี่ยน `ADMIN_TOKEN` ใน .env แล้ว `sh /opt/food/apply.sh` (รหัสที่ตั้งเองจะถูกยกเลิก ใช้ ADMIN_TOKEN ใหม่เข้า แล้วตั้งรหัสใหม่)
   - ลบร้านได้ (`DELETE /admin/food/shops/{id}`; ห้ามมีออเดอร์ค้าง, ห้ามลบร้านสุดท้าย) และแก้ชื่อ/ข้อมูลร้านจากหน้า "ร้านทั้งหมด"
   - ร้านตัวอย่าง: `app/food/seed.py` (kaomankai, noodle, tea); ร้านจริง "เติมทรัพย์" (`tumsap`): `app/food/tumsap.py` + `real_photos/tumsap/` (30 เมนู). seed ไม่ทับรูปที่ร้านอัปโหลดเอง

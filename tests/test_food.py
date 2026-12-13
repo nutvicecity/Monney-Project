@@ -1177,3 +1177,21 @@ def test_too_many_wrong_passwords_are_slowed_down(env):
     client, *_ = env
     codes = [client.get("/admin/food/orders", headers=B(f"main:guess-{i}")).status_code for i in range(31)]
     assert codes[:30] == [401] * 30 and codes[30] == 429
+
+
+def test_owner_changes_system_settings_in_dashboard(env):
+    client, svc, *_ = env
+    assert client.get("/admin/food/system", headers=ADMIN).json()["shop_name"] == "ร้านทดสอบ"
+    r = client.put("/admin/food/system", json={"shop_name": "กินซะก่อน", "promptpay_id": "0812345678"}, headers=ADMIN)
+    assert r.status_code == 200 and r.json()["promptpay_id"] == "0812345678"
+    assert svc.s.shop_name == "กินซะก่อน" and json.dumps("กินซะก่อน") in client.get("/shop").text
+    assert client.put("/admin/food/system", json={"promptpay_id": "123"}, headers=ADMIN).status_code == 400
+    assert client.put("/admin/food/system", json={"admin_line_user_id": "bad"}, headers=ADMIN).status_code == 400
+    assert client.put("/admin/food/system", json={"shop_name": "  "}, headers=ADMIN).status_code == 400
+    _, h = make_shop(client, "noodle", "ก๋วยเตี๋ยว")
+    assert client.get("/admin/food/system", headers=h).status_code in (401, 403)
+    assert client.put("/admin/food/system", json={"shop_name": "x"}, headers=h).status_code in (401, 403)
+    from app.food.main import apply_system_settings
+    svc.s = dataclasses.replace(svc.s, shop_name="จาก .env")
+    apply_system_settings(svc)                      # a restart re-applies what was saved in the dashboard
+    assert svc.s.shop_name == "กินซะก่อน"

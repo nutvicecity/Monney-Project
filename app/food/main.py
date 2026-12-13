@@ -6,6 +6,7 @@ own dashboard password and only ever sees its own orders and menu.
 """
 
 import asyncio
+import dataclasses
 import hmac
 import io
 import json
@@ -79,7 +80,19 @@ def build_service(settings: Settings) -> FoodService:
         log.warning("Omise OFF (need OMISE_SECRET_KEY=skey_... and PUBLIC_BASE_URL): PromptPay checkout disabled")
     if not settings.food_dev and not settings.liff_id:
         log.warning("LIFF_ID is not set: customers cannot open the app from LINE")
-    return FoodService(settings, db, line, omise)
+    svc = FoodService(settings, db, line, omise)
+    apply_system_settings(svc)
+    return svc
+
+
+# Settings the owner can change in the dashboard (saved in the database, they win over .env)
+SYSTEM_FIELDS = {"shop_name": "ชื่อระบบ", "promptpay_id": "เลขพร้อมเพย์", "admin_line_user_id": "LINE userId เจ้าของ"}
+
+
+def apply_system_settings(svc: FoodService) -> None:
+    over = {k: v for k in SYSTEM_FIELDS if (v := svc.db.kv_get("sys_" + k))}
+    if over:
+        svc.s = dataclasses.replace(svc.s, **over)
 
 
 async def reconcile_loop(svc: FoodService, every: float = 30.0) -> None:
@@ -370,6 +383,32 @@ def create_app(service: FoodService | None = None) -> FastAPI:
         """A printable sign that says "scan to join" around the QR (put it on a counter, hand it out)."""
         q = escape(apply_ref(svc, ref), quote=True)
         return HTMLResponse(POSTER.replace("{QR}", f"/api/food/apply-qr.png?ref={q}").replace("{LINK}", escape(apply_link(svc, ref))))
+
+    class SystemIn(BaseModel):
+        shop_name: str | None = Field(default=None, max_length=60)
+        promptpay_id: str | None = Field(default=None, max_length=40)
+        admin_line_user_id: str | None = Field(default=None, max_length=60)
+
+    @app.get("/admin/food/system", dependencies=[Depends(require_platform)])
+    async def get_system(svc: FoodService = Depends(get_svc)):
+        return {k: getattr(svc.s, k) for k in SYSTEM_FIELDS}
+
+    @app.put("/admin/food/system", dependencies=[Depends(require_platform)])
+    async def put_system(body: SystemIn, svc: FoodService = Depends(get_svc)):
+        for k, v in body.model_dump(exclude_none=True).items():
+            v = v.strip()
+            if k == "promptpay_id" and v and len(re.sub(r"\D", "", v)) not in (10, 11, 13, 15):
+                raise FoodError(400, "เลขพร้อมเพย์ต้องเป็นเบอร์มือถือ 10 หลัก หรือเลขบัตรประชาชน 13 หลัก")
+            if k == "shop_name" and not v:
+                raise FoodError(400, "ชื่อระบบห้ามว่าง")
+            if k == "admin_line_user_id" and v and not re.fullmatch(r"U[0-9a-f]{32}", v):
+                raise FoodError(400, "LINE userId ต้องขึ้นต้นด้วย U ตามด้วยตัวอักษร/ตัวเลข 32 ตัว")
+            # empty = go back to the value in .env
+            svc.db.kv_set("sys_" + k, v)
+            if not v:
+                svc.s = dataclasses.replace(svc.s, **{k: getattr(load_settings(), k)})
+        apply_system_settings(svc)
+        return {k: getattr(svc.s, k) for k in SYSTEM_FIELDS}
 
     @app.get("/admin/food/backup", dependencies=[Depends(require_platform)])
     async def download_backup(svc: FoodService = Depends(get_svc)):
