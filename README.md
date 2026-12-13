@@ -40,6 +40,7 @@
 - `python -m app.food.seed` เพิ่มร้านตัวอย่าง 3 ร้านไว้โชว์ร้านที่จะเสนอ
 - `python -m app.food.seed tumsap` สร้างร้านจริง “เติมทรัพย์” (รหัส `tumsap`) พร้อมเมนู 30 อย่าง ท็อปปิ้ง และรูปตั้งต้น (พิมพ์รหัสผ่านร้านครั้งเดียว รันซ้ำได้ ไม่ทับที่ร้านแก้) ข้อมูลร้านจริง (ที่อยู่ เบอร์ ค่าส่ง) แก้ในหลังร้าน ตั้งค่าร้าน
 - เจ้าของระบบลบร้านได้ในแท็บ ร้านทั้งหมด (ปุ่ม ลบร้าน ต้องไม่มีออเดอร์ค้าง และไม่ใช่ร้านสุดท้าย)
+- ขึ้นเซิร์ฟเวอร์อัตโนมัติ: เมื่อ merge เข้า `main` (ไฟล์ฝั่งร้านอาหารเปลี่ยน) GitHub Actions (`.github/workflows/deploy-food.yml`) จะ SSH เข้าดรอปเล็ตแล้วรัน `update.sh` เอง ต้องตั้ง secrets `DROPLET_HOST` และ `DEPLOY_SSH_KEY` ใน repo > Settings > Secrets and variables > Actions และใส่กุญแจสาธารณะใน `/root/.ssh/authorized_keys` แบบล็อกคำสั่ง: `command="sh /opt/food/update.sh",restrict ssh-ed25519 AAAA...` สั่งเองได้ที่แท็บ Actions > Deploy food app > Run workflow
 - อัปเดตเซิร์ฟเวอร์: `sh /opt/food/update.sh` (สคริปต์อยู่ที่ `deploy/update.sh`) ใช้ GitHub deploy key แบบอ่านอย่างเดียว (`/root/.ssh/food_deploy`) ไม่ต้องใส่โทเคน ตั้งครั้งเดียว: `ssh-keygen -t ed25519 -f /root/.ssh/food_deploy -N ""` แล้วนำ `.pub` ไปใส่ที่ repo > Settings > Deploy keys (ไม่ติ๊ก write)
 
 ## แพ็กเกจร้าน 299 บาท/เดือน

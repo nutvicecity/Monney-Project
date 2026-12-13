@@ -1,0 +1,44 @@
+name: Deploy food app
+
+# Merge to main -> the droplet pulls main and restarts (runs /opt/food/update.sh over SSH).
+# Needs two repository secrets: DROPLET_HOST (IP or domain) and DEPLOY_SSH_KEY (private key).
+# On the droplet the matching public key should be locked to that one command in authorized_keys.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app/food/**"
+      - "app/config.py"
+      - "app/omise.py"
+      - "app/line_api.py"
+      - "requirements.food.txt"
+      - "Dockerfile.food"
+      - "deploy/**"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-food
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Prepare SSH
+        env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          HOST: ${{ secrets.DROPLET_HOST }}
+        run: |
+          test -n "$KEY" && test -n "$HOST" || { echo "Set the DROPLET_HOST and DEPLOY_SSH_KEY secrets"; exit 1; }
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          ssh-keyscan -T 10 "$HOST" >> ~/.ssh/known_hosts
+      - name: Update the droplet
+        env:
+          HOST: ${{ secrets.DROPLET_HOST }}
+        run: |
+          ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o ServerAliveInterval=30 "root@$HOST" "sh /opt/food/update.sh"
