@@ -32,6 +32,8 @@ ADMIN_HELP = {"แอดมิน", "admin"}
 ADMIN_PARTNERS = {"พาร์ทเนอร์", "partners"}
 ADMIN_AGENTS = {"ตัวแทน", "agents"}
 ADMIN_REMIND = {"เตือน", "remind"}
+ADMIN_GRANT = {"เปิดสิทธิ์", "grant"}
+USER_ID = re.compile(r"U[0-9a-f]{32}")
 
 
 _LOOSE_HASHTAG = re.compile(r"(?<![\w#])#[ \t]+(?=[^\s#\d])")
@@ -196,6 +198,7 @@ class BotHandler:
             "• ตัวแทน เพิ่ม KRUPLOY ครูพลอย — เพิ่มตัวแทนขาย รับ 99 บาท/คน/เดือน ทั้งสายที่ชวนต่อ\n"
             "• ตัวแทน จ่าย KRUPLOY 500 — บันทึกว่าโอนให้ตัวแทนแล้ว\n"
             "• ตัวแทน รีเซ็ต KRUPLOY — ออกรหัสผ่านใหม่สำหรับหน้า /partner ของตัวแทน\n"
+            "• เปิดสิทธิ์ Uxxxx 3 — ให้ทีมงานใช้ฟรี 3 เดือน (ไม่ใส่เลข = 12 เดือน ไม่นับเป็นรายได้) ให้ทีมงานพิมพ์ ไอดีฉัน เพื่อขอ ID\n"
             "• เตือน — ส่งข้อความเตือนหมดอายุตอนนี้ (ปกติส่งเองทุกวัน 10:00)\n"
             f"คลิปอัตโนมัติ: {'ทุกวัน ' + str(self.s.marketing_hour).zfill(2) + ':00 น.' if self.s.marketing_daily else 'ปิด'}"
         )
@@ -275,6 +278,21 @@ class BotHandler:
                        f"ข้อความให้ตัวแทนส่งต่อ:\n{growth.share_text(code, self.s.line_bot_id, self.s.profile)}")
             else:
                 msg = f"โค้ด {code} มีอยู่แล้ว ลองโค้ดอื่นค่ะ"
+            await self.line.send(user_id, reply_token, msg)
+            return True
+        if parts and parts[0] in ADMIN_GRANT:
+            target = parts[1] if len(parts) > 1 else ""
+            months = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 12
+            if not USER_ID.fullmatch(target) or not 1 <= months <= 36:
+                msg = ("รูปแบบ: เปิดสิทธิ์ Uxxxxxxxx 3\n(Uxxxx คือ ID ที่ทีมงานได้จากการพิมพ์ \"ไอดีฉัน\" ในแชทบอท · "
+                       "เลขท้ายคือจำนวนเดือน 1-36 ไม่ใส่ = 12 เดือน)")
+            else:
+                end = self.db.add_paid_months(target, months, 0, "แอดมินเปิดให้ (ทีมงาน)", self.s.trial_days)
+                msg = f"✅ เปิดสิทธิ์ให้ {target[:6]}… {months} เดือน ใช้ได้ถึง {end.astimezone():%d/%m/%Y} (ไม่นับเป็นรายได้)"
+                try:
+                    await self.line.push(target, f"✅ เปิดสิทธิ์ใช้งานให้แล้ว ใช้ได้ถึง {end.astimezone():%d/%m/%Y} ค่ะ 🙏")
+                except Exception:  # noqa: BLE001 - the person may not have added the bot yet; the grant still stands
+                    msg += "\n(ส่งข้อความแจ้งเขาไม่สำเร็จ ให้เขาเพิ่มเพื่อนบอทก่อน)"
             await self.line.send(user_id, reply_token, msg)
             return True
         if key in ADMIN_AGENTS:
