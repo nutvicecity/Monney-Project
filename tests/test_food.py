@@ -1119,3 +1119,61 @@ def test_backup_download_is_owner_only_and_holds_the_database(env, tmp_path):
     (photos / "a.jpg").write_bytes(b"jpg")
     z2 = zipfile.ZipFile(io.BytesIO(backup.archive(svc.db._conn, tmp_path / "photos")))
     assert z2.read("photos/plain/a.jpg") == b"jpg"
+
+
+# ---- passwords people choose themselves -----------------------------------------
+def B(x):
+    return {"Authorization": f"Bearer {x}"}
+
+
+def test_shop_chooses_its_own_password(env):
+    client, *_ = env
+    old, h = make_shop(client, "noodle", "ก๋วยเตี๋ยว")
+    assert client.get("/admin/food/me", headers=h).json()["login"] == "noodle"
+    bad = client.post("/admin/food/password", json={"current": "wrong", "new": "noodle-2026"}, headers=h)
+    assert bad.status_code == 403
+    assert client.post("/admin/food/password", json={"current": old, "new": "short"}, headers=h).status_code == 422
+    r = client.post("/admin/food/password", json={"current": old, "new": "noodle-2026"}, headers=h)
+    assert r.json() == {"ok": True, "login": "noodle"}
+    assert client.get("/admin/food/orders", headers=h).status_code == 401              # the random one is dead
+    mine = B("noodle:noodle-2026")
+    assert client.get("/admin/food/orders", headers=mine).status_code == 200
+    assert client.get("/admin/food/orders", headers=B("noodle:wrong-pass")).status_code == 401
+    assert client.get("/admin/food/orders", headers=B("main:noodle-2026")).status_code == 401  # not another shop's
+    assert client.get("/admin/food/shops", headers=mine).status_code in (401, 403)          # still only a shop
+    listed = json.dumps(client.get("/admin/food/shops", headers=ADMIN).json())
+    assert "pw_hash" not in listed and "scrypt" not in listed
+    # changing it again needs the chosen password
+    assert client.post("/admin/food/password", json={"current": "noodle-2026", "new": "noodle-2027"},
+                       headers=mine).status_code == 200
+    assert client.get("/admin/food/orders", headers=B("noodle:noodle-2026")).status_code == 401
+    # owner resets a forgotten password: the chosen one stops, the new random one works
+    new = client.post("/admin/food/shops/noodle/password", headers=ADMIN).json()["password"]
+    assert client.get("/admin/food/orders", headers=B("noodle:noodle-2027")).status_code == 401
+    assert client.get("/admin/food/orders", headers=B(new)).status_code == 200
+    # a closed shop cannot log in with its chosen password either
+    client.post("/admin/food/password", json={"current": new, "new": "noodle-2028"}, headers=B(new))
+    client.put("/admin/food/shops/noodle", json={"active": 0}, headers=ADMIN)
+    assert client.get("/admin/food/orders", headers=B("noodle:noodle-2028")).status_code == 401
+
+
+def test_owner_chooses_a_password_and_env_token_is_the_emergency_reset(env):
+    client, svc, *_ = env
+    assert client.get("/admin/food/me", headers=ADMIN).json()["login"] == "admin"
+    assert client.post("/admin/food/password", json={"current": "nope", "new": "owner-secret-1"},
+                       headers=ADMIN).status_code == 403
+    assert client.post("/admin/food/password", json={"current": "admin", "new": "owner-secret-1"},
+                       headers=ADMIN).json()["login"] == "admin"
+    assert client.get("/admin/food/shops", headers=ADMIN).status_code == 401           # .env token no longer logs in
+    assert client.get("/admin/food/shops", headers=B("admin:owner-secret-1")).status_code == 200
+    assert client.get("/admin/food/shops", headers=B("admin:wrong-secret")).status_code == 401
+    # forgot it: put a new ADMIN_TOKEN in .env -> that token works again and the chosen one stops
+    svc.s = dataclasses.replace(svc.s, admin_token="brand-new-token")
+    assert client.get("/admin/food/shops", headers=B("brand-new-token")).status_code == 200
+    assert client.get("/admin/food/shops", headers=B("admin:owner-secret-1")).status_code == 401
+
+
+def test_too_many_wrong_passwords_are_slowed_down(env):
+    client, *_ = env
+    codes = [client.get("/admin/food/orders", headers=B(f"main:guess-{i}")).status_code for i in range(31)]
+    assert codes[:30] == [401] * 30 and codes[30] == 429
