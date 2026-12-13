@@ -213,6 +213,9 @@ async function confirmPay(id){if(!confirm('ตรวจยอดเข้าบ�
   try{const r=await api('/admin/food/payments/'+id+'/confirm',{method:'POST'});if(r.commission)alert('บันทึกส่วนแบ่งตัวแทน ฿'+r.commission.amount+' แล้ว');loadShops()}catch(e){alert(e.message);loadShops()}}
 async function rejectPay(id){if(!confirm('ยังไม่พบยอดโอน ปฏิเสธการแจ้งนี้?'))return;
   try{await api('/admin/food/payments/'+id+'/reject',{method:'POST'});loadShops()}catch(e){alert(e.message);loadShops()}}
+async function delShop(id,name){if(!confirm('ลบร้าน "'+name+'" ถาวร? เมนูและรูปของร้านจะหายทั้งหมด (ประวัติออเดอร์ยังอยู่) ย้อนกลับไม่ได้'))return;
+  if(prompt('พิมพ์รหัสร้านเพื่อยืนยัน: '+id)!==id)return;
+  try{await api('/admin/food/shops/'+id,{method:'DELETE'});loadShops()}catch(e){alert(e.message);loadShops()}}
 async function approveApp(id){if(!confirm('อนุมัติและสร้างร้านนี้? ร้านจะอยู่ใต้ตัวแทนคนเดียวกับร้านที่แนะนำ'))return;
   try{const r=await api('/admin/food/applications/'+id+'/approve',{method:'POST',body:'{}'});prompt('สร้างร้านแล้ว รหัสผ่านร้าน (แสดงครั้งเดียว ส่งให้เจ้าของร้านเอง):\nรหัสร้าน: '+r.shop.id,r.password);loadShops()}catch(e){alert(e.message);loadShops()}}
 async function rejectApp(id){if(!confirm('ปฏิเสธใบสมัครนี้?'))return;
@@ -301,7 +304,8 @@ async function loadShops(){
         <div class="row" style="justify-content:flex-start;flex-wrap:wrap">
           <button class="btn ghost" onclick="patchShop('${esc(s.id)}',{active:${s.active?0:1}})">${s.active?'ซ่อนร้าน':'แสดงร้าน'}</button>
           <button class="btn ghost" onclick="patchShop('${esc(s.id)}',{online_pay:${s.online_pay?0:1}})">พร้อมเพย์ผ่านระบบ: ${s.online_pay?'เปิด':'ปิด'}</button>
-          <button class="btn ghost" onclick="resetPw('${esc(s.id)}')">รีเซ็ตรหัสผ่านร้าน</button></div></div>`).join('')}</div>`;
+          <button class="btn ghost" onclick="resetPw('${esc(s.id)}')">รีเซ็ตรหัสผ่านร้าน</button>
+          <button class="btn danger" onclick="delShop('${esc(s.id)}','${esc(s.name)}')">ลบร้าน</button></div></div>`).join('')}</div>`;
     $('err').textContent='';
   }catch(e){$('err').textContent=e.message}
 }

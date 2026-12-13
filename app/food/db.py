@@ -227,6 +227,16 @@ class FoodDB:
                 self._conn.commit()
         return self.shop(shop_id)
 
+    def delete_shop(self, shop_id: str) -> bool:
+        """Remove a shop with its menu, extras and payment notices. Past orders and commission rows stay (they are
+        the money history); they just show no shop name any more. Referral links to it stop working."""
+        with self._lock:
+            for table in ("menu_items", "extras", "payments"):
+                self._conn.execute(f"DELETE FROM {table} WHERE shop_id = ?", (shop_id,))
+            cur = self._conn.execute("DELETE FROM shops WHERE id = ?", (shop_id,))
+            self._conn.commit()
+            return cur.rowcount == 1
+
     def reset_shop_token(self, shop_id: str) -> str | None:
         token = secrets.token_urlsafe(12)
         with self._lock:

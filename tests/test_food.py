@@ -1047,3 +1047,19 @@ def test_applications_are_owner_only_and_shop_sees_its_referral_link(env):
     approve_next(client)
     assert client.get("/admin/food/me", headers=h).json()["refer"]["count"] == 1
     assert client.get("/apply").status_code == 200
+
+
+def test_owner_can_delete_a_shop_but_not_with_open_orders_or_the_last_shop(env):
+    client, svc, fake, sent = env
+    pw, h = make_shop(client, "extra", "ร้านที่จะลบ")
+    assert client.delete("/admin/food/shops/extra", headers=h).status_code in (401, 403)           # a shop cannot delete itself
+    r = client.post("/api/food/orders", json=order_body(shop="extra", items=[{"id": "extra.soup", "qty": 1, "spice": 0}]), headers=U1)
+    assert r.status_code == 200, r.text
+    assert client.delete("/admin/food/shops/extra", headers=ADMIN).status_code == 409             # an order is still being made
+    client.post(f"/admin/food/orders/{r.json()['id']}/status", json={"status": "cancelled"}, headers=h)
+    assert client.delete("/admin/food/shops/extra", headers=ADMIN).status_code == 200
+    assert svc.db.shop("extra") is None and not svc.db.menu("extra", include_hidden=True)
+    assert svc.db.order(r.json()["id"]) is not None                                                # the history stays
+    assert client.delete("/admin/food/shops/extra", headers=ADMIN).status_code == 404
+    assert client.get("/admin/food/orders?view=history", headers=ADMIN).status_code == 200      # no crash on an orphaned order
+    assert client.delete("/admin/food/shops/main", headers=ADMIN).status_code == 409               # last shop stays
