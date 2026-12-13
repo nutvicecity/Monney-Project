@@ -82,6 +82,11 @@ def build_service(settings: Settings) -> FoodService:
         log.warning("LIFF_ID is not set: customers cannot open the app from LINE")
     svc = FoodService(settings, db, line, omise)
     apply_system_settings(svc)
+    if db.shop("tumsap") and not db.kv_get("tumsap_menu_v2"):
+        # the real shop got 30 more dishes in this release: add them once (existing dishes and photos are never touched)
+        from .tumsap import setup_tumsap
+        setup_tumsap(db, Path(settings.db_path).resolve().parent / "photos")
+        db.kv_set("tumsap_menu_v2", "1")
     return svc
 
 
