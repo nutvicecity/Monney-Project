@@ -12,6 +12,7 @@ git clone -q --depth 1 -b "$BRANCH" git@github.com:nutvicecity/Monney-Project.gi
 mkdir -p /opt/food/app
 cp -r /tmp/src/app/food /tmp/src/app/config.py /tmp/src/app/omise.py /tmp/src/app/line_api.py /opt/food/app/
 cp /tmp/src/requirements.food.txt /tmp/src/Dockerfile.food /opt/food/
+cp /tmp/src/deploy/set-domain.sh /opt/food/set-domain.sh
 # keep this script itself current too
 cp /tmp/src/deploy/update.sh /opt/food/update.sh.new && mv /opt/food/update.sh.new /opt/food/update.sh   # mv, so the running script is not overwritten in place
 sh /opt/food/apply.sh

@@ -11,6 +11,7 @@ import json
 import logging
 import re
 import secrets
+import shutil
 import time
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
@@ -576,6 +577,18 @@ def create_app(service: FoodService | None = None) -> FastAPI:
                 patch["plan_kind"] = "paid"
         sh = svc.db.update_shop(shop_id, patch)
         return {**sh, "plan": svc.plan_info(sh)}
+
+    @app.delete("/admin/food/shops/{shop_id}", dependencies=[Depends(require_platform)])
+    async def delete_shop(shop_id: str, svc: FoodService = Depends(get_svc)):
+        if svc.db.shop(shop_id) is None:
+            raise HTTPException(status_code=404)
+        if svc.db.orders_by_status(("awaiting_payment", *ACTIVE), shop_id=shop_id):
+            raise FoodError(409, "ร้านนี้ยังมีออเดอร์ค้างอยู่ จัดการให้เสร็จหรือยกเลิกก่อน")
+        if len(svc.db.shops(include_inactive=True)) <= 1:
+            raise FoodError(409, "ลบร้านสุดท้ายไม่ได้ ต้องมีอย่างน้อย 1 ร้าน")
+        svc.db.delete_shop(shop_id)
+        shutil.rmtree(photo_dir(svc) / shop_id, ignore_errors=True)
+        return {"ok": True}
 
     @app.post("/admin/food/shops/{shop_id}/renew", dependencies=[Depends(require_platform)])
     async def renew_shop(shop_id: str, body: RenewIn | None = None, svc: FoodService = Depends(get_svc)):

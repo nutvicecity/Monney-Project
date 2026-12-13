@@ -216,7 +216,7 @@ a{color:#C81E1E}
 <section class="screen" id="dish">
   <div class="scroll" style="padding-bottom:110px">
     <div style="position:relative;height:340px;background:var(--deep)">
-      <button class="ib" aria-label="ย้อนกลับ" onclick="go('home')" data-i="back" style="position:absolute;left:16px;top:14px;background:var(--card);border:1px solid var(--line)"></button>
+      <button class="ib" aria-label="ย้อนกลับ" onclick="back()" data-i="back" style="position:absolute;left:16px;top:14px;background:var(--card);border:1px solid var(--line)"></button>
       <div id="dishPlate" style="position:absolute;left:50%;top:44px;transform:translateX(-50%)"></div>
       <span aria-hidden="true" style="position:absolute;left:36px;top:250px;width:10px;height:10px;border-radius:50%;background:#C0563B"></span>
       <span aria-hidden="true" style="position:absolute;left:56px;top:272px;width:6px;height:6px;border-radius:50%;background:#D9B36C"></span>
@@ -253,7 +253,7 @@ a{color:#C81E1E}
 <!-- ตะกร้าและชำระเงิน -->
 <section class="screen" id="cart">
   <div class="top" style="justify-content:flex-start;gap:4px">
-    <button class="ib" aria-label="ย้อนกลับ" onclick="go('home')" data-i="back"></button>
+    <button class="ib" aria-label="ย้อนกลับ" onclick="back()" data-i="back"></button>
     <h1 class="serif" style="font-size:19px">ตะกร้าของคุณ</h1>
   </div>
   <div class="scroll" style="padding:18px 20px 110px;display:flex;flex-direction:column;gap:22px">
@@ -280,7 +280,7 @@ a{color:#C81E1E}
 <!-- ติดตามออเดอร์ -->
 <section class="screen" id="status">
   <div class="top">
-    <button class="ib" aria-label="ย้อนกลับ" onclick="go('home')" data-i="back"></button>
+    <button class="ib" aria-label="ย้อนกลับ" onclick="back()" data-i="back"></button>
     <div class="t" id="sNo"></div>
     <div style="width:44px"></div>
   </div>
@@ -290,7 +290,7 @@ a{color:#C81E1E}
 <!-- ออเดอร์ของฉัน -->
 <section class="screen" id="orders">
   <div class="top" style="justify-content:flex-start;gap:4px">
-    <button class="ib" aria-label="ย้อนกลับ" onclick="go('home')" data-i="back"></button>
+    <button class="ib" aria-label="ย้อนกลับ" onclick="back()" data-i="back"></button>
     <h1 class="serif" style="font-size:19px">ออเดอร์ของฉัน</h1>
   </div>
   <div class="scroll" id="ordersBody" style="padding:18px 20px 24px;display:flex;flex-direction:column;gap:12px"></div>
@@ -390,12 +390,20 @@ function closeApp(){try{if(window.liff&&liff.isInClient()){liff.closeWindow();re
 
 /* ===== นำทาง ===== */
 const R={shops:renderShops,home:renderHome,dish:renderDish,cart:renderCart,status:renderStatus,orders:renderOrders};
-let pollT;
-function go(id){
+let pollT,curScreen=null,navDepth=0;
+/* ปุ่มย้อนกลับของมือถือ: ทุกหน้าที่เปิดจะเข้าประวัติของเบราว์เซอร์ กดย้อนแล้วถอยทีละหน้า ไม่หลุดออกจากแอป */
+function back(){navDepth>0?history.back():go('home')}
+window.addEventListener('popstate',e=>{const s=e.state&&e.state.s;if(!s)return;navDepth=Math.max(0,navDepth-1);go(s,true)});
+function go(id,fromPop){
   if(id==='home'&&!S.menu)id='shops';   // no shop chosen yet: pick one first
   clearInterval(pollT);
   document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('on',s.id===id));
   const sc=$(id).querySelector('.scroll');if(sc)sc.scrollTop=0;
+  if(!fromPop&&id!==curScreen){
+    if(curScreen===null||(id==='status'&&curScreen==='cart'))history.replaceState({s:id},'');   // first screen / after paying: nothing to come back to
+    else{history.pushState({s:id},'');navDepth++}
+  }
+  curScreen=id;
   R[id]();
   if(id==='status')pollT=setInterval(()=>refreshOrder(),3500);
 }

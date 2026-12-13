@@ -67,13 +67,13 @@ DEMO_SHOPS = [
 ]
 
 
-def add_demo_photos(db: FoodDB, photos_dir: Path, sid: str) -> int:
+def add_demo_photos(db: FoodDB, photos_dir: Path, sid: str, src_dir: Path | None = None) -> int:
     """Give a demo shop's dishes their pictures (copied into the same folder the upload feature uses).
     Dishes that already have a picture are left alone, so a shop's own upload is never overwritten."""
     n = 0
     for item in db.menu(sid, include_hidden=True):
         slug = item["id"].split(".", 1)[-1]
-        src = DEMO_PHOTOS / f"{slug}.jpg"
+        src = (src_dir or DEMO_PHOTOS) / f"{slug}.jpg"
         if not src.is_file():
             continue
         name = f"{slug}-{hashlib.md5(src.read_bytes()).hexdigest()[:8]}.jpg"
@@ -111,6 +111,13 @@ def seed_demo_shops(db: FoodDB, photos_dir: Path | None = None) -> dict[str, str
 
 if __name__ == "__main__":  # python -m app.food.seed  -> add the demo shops to the live database
     from ..config import load_settings
+    import sys
     cfg = load_settings()
-    for sid, tk in seed_demo_shops(FoodDB(cfg.db_path), Path(cfg.db_path).resolve().parent / "photos").items():
-        print(f"{sid}: shop password {tk}")
+    photos = Path(cfg.db_path).resolve().parent / "photos"
+    if sys.argv[1:] == ["tumsap"]:          # the real shop (not a demo): python -m app.food.seed tumsap
+        from .tumsap import setup_tumsap
+        tk = setup_tumsap(FoodDB(cfg.db_path), photos)
+        print(f"tumsap: shop password {tk}" if tk else "tumsap: shop already exists; menu and photos topped up")
+    else:
+        for sid, tk in seed_demo_shops(FoodDB(cfg.db_path), photos).items():
+            print(f"{sid}: shop password {tk}")
