@@ -219,3 +219,19 @@ def test_admin_grants_free_access_to_team_member(env):
     assert "รูปแบบ" in texts(sent)[-1]
     post_events(client, text_event("เปิดสิทธิ์ " + team + " 3", user="U1"))   # only the admin may
     assert h.db.access_status("U1", 7)[0] == "trial" and "เปิดสิทธิ์ให้" not in texts(sent)[-1]
+
+
+def test_admin_records_cash_payment_as_revenue_and_pays_the_agent(env):
+    client, h, sent = env
+    cust = "U" + "b2" * 16
+    post_events(client, text_event("พาร์ทเนอร์ เพิ่ม KRUPLOY 30 Kru Ploy", user="UADMIN"))
+    post_events(client, {"type": "message", "replyToken": "r", "source": {"userId": cust},
+                         "message": {"type": "text", "id": "m", "text": "โค้ด KRUPLOY"}})
+    post_events(client, text_event("รับเงินสด " + cust + " 2", user="UADMIN"))
+    assert "598 บาท" in texts(sent)[-1] or "598 บาท" in " ".join(texts(sent))
+    assert h.db.access_status(cust, 7)[0] == "paid"
+    assert h.db.stats()["revenue_this_month_thb"] == 598
+    [row] = h.db.partner_report()
+    assert row["revenue"] == 598 and row["commission"] > 0
+    post_events(client, text_event("รับเงินสด nope", user="UADMIN"))
+    assert "รูปแบบ" in texts(sent)[-1]
