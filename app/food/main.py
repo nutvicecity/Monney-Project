@@ -7,6 +7,7 @@ own dashboard password and only ever sees its own orders and menu.
 
 import asyncio
 import hmac
+import io
 import json
 import logging
 import re
@@ -14,6 +15,7 @@ import secrets
 import shutil
 import time
 from contextlib import asynccontextmanager, suppress
+from html import escape
 from pathlib import Path
 
 from typing import Literal
@@ -26,7 +28,7 @@ from ..config import Settings, load_settings
 from ..line_api import LineClient, verify_signature
 from ..omise import OmiseClient, OmiseError
 from .db import ACTIVE, SHOP_ID, FoodDB
-from . import promptpay
+from . import backup, promptpay
 from .qr import to_png
 from .seed import seed_demo_menu
 from .service import FoodError, FoodService, PLAN_PRICE, RENEW_DAYS, STEP_TEXT, baht, status_label
@@ -313,6 +315,34 @@ def create_app(service: FoodService | None = None) -> FastAPI:
     async def apply_page(svc: FoodService = Depends(get_svc)):
         return page("apply.html", svc)
 
+    def apply_ref(svc: FoodService, ref: str) -> str:
+        if len(ref) > 60 or svc.referral_source(ref) is None:
+            raise HTTPException(status_code=404)
+        return ref
+
+    @app.get("/api/food/apply-qr.png")
+    async def apply_qr(ref: str = "", svc: FoodService = Depends(get_svc)):
+        """QR of a sign-up link (the owner's own, a shop's or a salesperson's) -- scan it to open the form."""
+        import segno
+        buf = io.BytesIO()
+        segno.make(apply_link(svc, apply_ref(svc, ref)), error="m").save(buf, kind="png", scale=10, border=2, dark="#8A2412")
+        return Response(buf.getvalue(), media_type="image/png", headers={"Cache-Control": "public, max-age=3600"})
+
+    @app.get("/apply/poster", response_class=HTMLResponse)
+    async def apply_poster(ref: str = "", svc: FoodService = Depends(get_svc)):
+        """A printable sign that says "scan to join" around the QR (put it on a counter, hand it out)."""
+        q = escape(apply_ref(svc, ref), quote=True)
+        return HTMLResponse(POSTER.replace("{QR}", f"/api/food/apply-qr.png?ref={q}").replace("{LINK}", escape(apply_link(svc, ref))))
+
+    @app.get("/admin/food/backup", dependencies=[Depends(require_platform)])
+    async def download_backup(svc: FoodService = Depends(get_svc)):
+        """Everything (database + photos) as one zip, so the owner can keep a copy away from the server."""
+        with svc.db._lock:
+            data = backup.archive(svc.db._conn, photo_dir(svc))
+        name = time.strftime("food-backup-%Y%m%d-%H%M.zip")
+        return Response(data, media_type="application/zip",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
+
     @app.post("/api/food/apply")
     async def apply(body: ApplyIn, request: Request, svc: FoodService = Depends(get_svc)):
         """A shop owner who followed a friend's (or a salesperson's) link asks to join. Needs no login; the owner approves."""
@@ -425,7 +455,8 @@ def create_app(service: FoodService | None = None) -> FastAPI:
         return {"kind": kind, "platform": kind == "platform", "shop": shop and {**shop, "plan": svc.plan_info(shop)},
                 "pay": {"promptpay_id": svc.s.promptpay_id, "qr": bool(re.sub(r"\D", "", svc.s.promptpay_id)), "price": PLAN_PRICE, "pending": bool(pending)} if shop else None,
                 "agent": svc.db.agent(ident) if kind == "agent" else None,
-                "refer": {"link": apply_link(svc, "shop:" + shop["id"]), "count": len(svc.db.referred_shops(shop["id"]))} if shop else None}
+                "refer": {"link": apply_link(svc, "shop:" + shop["id"]), "ref": "shop:" + shop["id"],
+                          "count": len(svc.db.referred_shops(shop["id"]))} if shop else {"link": apply_link(svc, ""), "ref": "", "count": 0, "owner": True}}
 
     @app.get("/admin/food/orders")
     async def shop_orders(view: str = "active", shop: str = "", role: dict = Depends(admin_role),
@@ -801,3 +832,19 @@ async def handle_line_event(svc: FoodService, event: dict) -> None:
 
 
 app = create_app()
+
+
+POSTER = """<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>สแกนสมัครร้าน · ครัวอร่อยสั่งง่าย</title><style>
+*{box-sizing:border-box;margin:0}@page{size:A5;margin:0}body{font-family:'Noto Sans Thai',system-ui,sans-serif;color:#2A1512;background:#fff;display:flex;justify-content:center}
+.p{width:148mm;min-height:209mm;padding:12mm;text-align:center;background:linear-gradient(170deg,#fff,#FFF3EC 70%)}
+.tag{display:inline-block;background:#B8321B;color:#fff;font-weight:700;padding:4px 14px;border-radius:20px;font-size:14px}
+h1{color:#B8321B;font-size:30px;line-height:1.25;margin:10px 0 4px}p{color:#6b4f49;font-size:15px;line-height:1.6}
+img{width:78mm;height:78mm;margin:8mm auto 4mm;display:block;border:1px solid #f0d6cb;border-radius:16px;background:#fff;padding:3mm}
+ul{list-style:none;padding:0;margin-top:6mm;font-size:15px;line-height:1.9}.s{font-size:11px;color:#8a7066;word-break:break-all;margin-top:4mm}
+button{margin:6mm auto 0;font:inherit;font-weight:700;color:#fff;background:#B8321B;border:0;border-radius:12px;padding:10px 20px;cursor:pointer}@media print{button{display:none}}
+</style></head><body><div class="p"><span class="tag">สำหรับร้านอาหาร</span>
+<h1>สแกนสมัคร<br>รับออเดอร์ผ่าน LINE</h1><p>ไม่หักค่า GP · 299 บาท/เดือน · ใช้ฟรี 1 เดือนนับจากออเดอร์แรก</p>
+<img src="{QR}" alt="QR สมัครร้าน"><p><b>สแกนด้วยกล้องมือถือ</b> กรอกชื่อร้านและเบอร์โทร<br>ทีมงานติดต่อกลับเพื่อเปิดร้านให้</p>
+<ul><li>✓ ลูกค้าสั่งในแชท LINE ไม่ต้องโหลดแอป</li><li>✓ ออเดอร์เด้งเตือนที่มือถือร้านทันที</li><li>✓ ตั้งเมนู ราคา รูปอาหารได้เอง</li></ul>
+<div class="s">{LINK}</div><button onclick="print()">พิมพ์ / บันทึกเป็น PDF</button></div></body></html>"""

@@ -13,6 +13,10 @@ mkdir -p /opt/food/app
 cp -r /tmp/src/app/food /tmp/src/app/config.py /tmp/src/app/omise.py /tmp/src/app/line_api.py /opt/food/app/
 cp /tmp/src/requirements.food.txt /tmp/src/Dockerfile.food /opt/food/
 cp /tmp/src/deploy/set-domain.sh /opt/food/set-domain.sh
+cp /tmp/src/deploy/backup.sh /opt/food/backup.sh
+# nightly backup at 20:17 server time (= 03:17 in Thailand on a UTC droplet), see backup.sh
+mkdir -p /opt/food/backups && chmod 700 /opt/food/backups
+printf 'SHELL=/bin/sh\nPATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n17 20 * * * root sh /opt/food/backup.sh >> /opt/food/backups/backup.log 2>&1\n' > /etc/cron.d/food-backup
 # keep this script itself current too
 cp /tmp/src/deploy/update.sh /opt/food/update.sh.new && mv /opt/food/update.sh.new /opt/food/update.sh   # mv, so the running script is not overwritten in place
 sh /opt/food/apply.sh

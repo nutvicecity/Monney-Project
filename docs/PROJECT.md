@@ -28,12 +28,15 @@
   - ลบร้านได้ (`DELETE /admin/food/shops/{id}`; ห้ามมีออเดอร์ค้าง, ห้ามลบร้านสุดท้าย) และแก้ชื่อ/ข้อมูลร้านจากหน้า "ร้านทั้งหมด"
   - ร้านตัวอย่าง: `app/food/seed.py` (kaomankai, noodle, tea); ร้านจริง "เติมทรัพย์" (`tumsap`): `app/food/tumsap.py` + `real_photos/tumsap/` (30 เมนู). seed ไม่ทับรูปที่ร้านอัปโหลดเอง
   - หน้าลูกค้ามีปุ่มย้อนกลับของมือถือ (history API)
+  - สมัครร้านผ่าน QR: `/api/food/apply-qr.png?ref=` (ref ว่าง = ตรงถึงเจ้าของ ไม่มีตัวแทน, `shop:<id>`, `agent:<id>`), ใบปิดพิมพ์ `/apply/poster?ref=`; QR แสดงในหน้า ร้านทั้งหมด / ตั้งค่าร้าน / หน้าตัวแทน
+  - backup: `app/food/backup.py` (zip = food.db + photos/), `deploy/backup.sh`, cron ติดตั้งโดย `update.sh`
 - B: `app/db.py` (users.agent, partners.rate_thb/paid_thb/token_hash), `app/handlers.py` (คำสั่งแอดมินใน LINE: `ตัวแทน`, `ตัวแทน เพิ่ม CODE ชื่อ`, `ตัวแทน จ่าย CODE จำนวน`, `ตัวแทน รีเซ็ต CODE`), `app/partner_page.py`
-- ทดสอบ: `python -m pytest -q` (139 ผ่าน ณ วันที่อัปเดต)
+- ทดสอบ: `python -m pytest -q` (141 ผ่าน ณ วันที่อัปเดต)
 - README.md มีรายละเอียดการติดตั้ง/การตั้งค่าเพิ่มเติม
 
 ## 4. คำสั่งที่ใช้บ่อย (บนดรอปเล็ต หรือ `ssh` จาก PowerShell)
 - อัปเดตแอป: `sh /opt/food/update.sh` (ดึง `main`) -- ปกติ Actions ทำให้เอง
+- backup เอง: `sh /opt/food/backup.sh` (ปกติ cron รันทุกคืน 20:17 เวลาเซิร์ฟเวอร์ UTC = ตี 3 ไทย, เก็บ `/opt/food/backups/` 14 วัน, log `backup.log`); เจ้าของดาวน์โหลดสำเนาได้ที่ /shop > ร้านทั้งหมด > ดาวน์โหลด backup
 - เปลี่ยนโดเมน: `sh /opt/food/set-domain.sh ชื่อโดเมน` แล้ว `docker compose -f /opt/food/docker-compose.yml restart caddy` ถ้า HTTPS ยังไม่ขึ้น
 - ดู log: `docker compose -f /opt/food/docker-compose.yml logs --tail 60 app` (หรือ `caddy`)
 - seed ร้านจริง: `docker compose -f /opt/food/docker-compose.yml exec app python -m app.food.seed tumsap` (รหัสร้านแสดงครั้งเดียว)

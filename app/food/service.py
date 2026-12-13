@@ -156,10 +156,12 @@ class FoodService:
         return pay
 
     def referral_source(self, ref: str) -> tuple[str, str] | None:
-        """A link says who shared it: "shop:<id>" or "agent:<id>". Returns (ref_shop, agent_id), where agent_id is the
+        """A link says who shared it: "shop:<id>", "agent:<id>", or nothing (the owner's own). Returns (ref_shop, agent_id), where agent_id is the
         salesperson at the top of the chain -- a referred shop always belongs to the same salesperson as the shop
         that referred it, however long the chain gets."""
-        kind, _, ident = (ref or "").partition(":")
+        if not ref:   # the owner's own QR / link: no referrer, no salesperson
+            return ("", "")
+        kind, _, ident = ref.partition(":")
         if kind == "shop":
             shop = self.db.shop(ident)
             return (shop["id"], shop["agent_id"]) if shop else None
