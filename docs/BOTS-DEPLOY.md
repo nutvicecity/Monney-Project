@@ -16,6 +16,7 @@
 ## GitHub Secrets ที่ต้องมี
 `BOTS_HOST` (IP เครื่อง) · `BOTS_SSH_KEY` (กุญแจส่วนตัว) · `BOTS_ENV_SELLER` · `BOTS_ENV_REALESTATE` (ข้อความจาก Railway → Variables → Raw Editor ของแต่ละบอท)
 ย้ายฐานข้อมูลใช้ `ADMIN_TOKEN` ที่อยู่ใน `BOTS_ENV_*` อยู่แล้ว (ตัวแปรต้องชื่อ `ADMIN_TOKEN` ตรง ๆ)
+ไม่บังคับ: `BOTS_BUSINESS_INFO` ใส่ 4 บรรทัด `BUSINESS_NAME=` `CONTACT_EMAIL=` `CONTACT_PHONE=` `BUSINESS_ADDRESS=` ระบบจะต่อท้ายให้ทั้งสองบอทตอนส่งค่าลับ ไม่ต้องแก้ `BOTS_ENV_*` ทั้งก้อน (secret อ่านค่าเดิมกลับไม่ได้ บันทึกทับคือแทนที่ทั้งหมด)
 
 ## โหมดทดสอบ / โหมดจริง
 ตอนส่งค่าลับโดยไม่ติ๊ก `live` ระบบปิด `MARKETING_DAILY` และ `REMINDERS_DAILY` ให้ เพราะ Railway ยังรันบอทตัวเดียวกันอยู่
@@ -33,4 +34,4 @@
 1. ตั้ง A record ที่ THNIC: `caption`, `baan` และ `@` ชี้ไปที่ IP เครื่อง (ค่าเดียวกับ secret `BOTS_HOST`)
 2. รัน **Deploy bots** ติ๊ก `send_env` (ติ๊ก `live` ด้วยถ้าบอทรันจริงบนเครื่องนี้อยู่แล้ว) ชื่อที่ DNS ยังไม่ชี้มาจะถูกข้ามพร้อมคำเตือน ชื่อ sslip.io เดิมยังใช้ได้ตลอด
 3. เปิด `https://caption.nutlab.in.th/health` แล้วย้าย Webhook: LINE `/callback` ของแต่ละบอท และ Omise `/webhooks/omise` ไปชื่อใหม่
-ที่อยู่บนหน้าเว็บมาจาก `BUSINESS_ADDRESS` ใน `BOTS_ENV_SELLER` / `BOTS_ENV_REALESTATE`
+ที่อยู่บนหน้าเว็บมาจาก `BUSINESS_ADDRESS` ใน `BOTS_BUSINESS_INFO` (หรือใน `BOTS_ENV_SELLER` / `BOTS_ENV_REALESTATE`)

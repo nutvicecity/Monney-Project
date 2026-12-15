@@ -3,6 +3,8 @@ name: Deploy bots (DigitalOcean)
 # Sends the code (and, on a manual run, the secrets) to the monney-bots droplet over SSH.
 # Secrets: BOTS_HOST (droplet IP), BOTS_SSH_KEY (private key, its public half is on the droplet),
 #          BOTS_ENV_SELLER / BOTS_ENV_REALESTATE (each app's Railway "Raw Editor" text).
+#          Optional BOTS_BUSINESS_INFO: BUSINESS_NAME / CONTACT_EMAIL / CONTACT_PHONE / BUSINESS_ADDRESS lines,
+#          added after both apps' text so they can be set without retyping the whole BOTS_ENV_* secret.
 # The droplet only runs /usr/local/bin/bots-ssh.sh for this key (see deploy/bots-ssh.sh).
 on:
   workflow_dispatch:
@@ -87,13 +89,15 @@ jobs:
           HOST: ${{ secrets.BOTS_HOST }}
           ENV_SELLER: ${{ secrets.BOTS_ENV_SELLER }}
           ENV_REALESTATE: ${{ secrets.BOTS_ENV_REALESTATE }}
+          BIZ: ${{ secrets.BOTS_BUSINESS_INFO }}
           LIVE: ${{ inputs.live && 'live' || '' }}
         run: |
           S="ssh -i ~/.ssh/bots -o IdentitiesOnly=yes root@$HOST"
           test -n "$ENV_SELLER" || { echo "ยังไม่ได้สร้าง secret BOTS_ENV_SELLER"; exit 1; }
           test -n "$ENV_REALESTATE" || { echo "ยังไม่ได้สร้าง secret BOTS_ENV_REALESTATE"; exit 1; }
-          printf '%s\n' "$ENV_SELLER" | $S "env seller $LIVE"
-          printf '%s\n' "$ENV_REALESTATE" | $S "env realestate $LIVE"
+          send() { printf '%s\n' "$1"; if [ -n "$BIZ" ]; then printf '%s\n' "$BIZ"; fi; }
+          send "$ENV_SELLER" | $S "env seller $LIVE"
+          send "$ENV_REALESTATE" | $S "env realestate $LIVE"
       - name: Send code and restart
         env:
           HOST: ${{ secrets.BOTS_HOST }}
@@ -107,9 +111,11 @@ jobs:
           HOST: ${{ secrets.BOTS_HOST }}
           ENV_SELLER: ${{ secrets.BOTS_ENV_SELLER }}
           ENV_REALESTATE: ${{ secrets.BOTS_ENV_REALESTATE }}
+          BIZ: ${{ secrets.BOTS_BUSINESS_INFO }}
           LIVE: ${{ inputs.live && 'live' || '' }}
         run: |
           S="ssh -i ~/.ssh/bots -o IdentitiesOnly=yes root@$HOST"
-          printf '%s\n' "$ENV_SELLER" | $S "env seller $LIVE"
-          printf '%s\n' "$ENV_REALESTATE" | $S "env realestate $LIVE"
+          send() { printf '%s\n' "$1"; if [ -n "$BIZ" ]; then printf '%s\n' "$BIZ"; fi; }
+          send "$ENV_SELLER" | $S "env seller $LIVE"
+          send "$ENV_REALESTATE" | $S "env realestate $LIVE"
           tar czf - --exclude=app/food app Dockerfile requirements.txt deploy | $S "deploy"
