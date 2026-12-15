@@ -189,3 +189,15 @@ def test_send_messages_falls_back_to_text_when_image_rejected():
     calls.clear()
     asyncio.run(line.send_messages("U1", None, msgs))
     assert calls == [("/v2/bot/message/push", ["text", "image"]), ("/v2/bot/message/push", ["text"])]
+
+
+def test_admin_backup_returns_a_real_database_copy(env, tmp_path):
+    import sqlite3
+    client, handler, gen, sent = env
+    handler.db.get_or_create_user("UCOPY", 7)
+    assert client.get("/admin/backup").status_code == 401
+    r = client.get("/admin/backup", headers={"authorization": "Bearer admin"})
+    assert r.status_code == 200 and r.content[:15] == b"SQLite format 3"
+    f = tmp_path / "copy.db"
+    f.write_bytes(r.content)
+    assert sqlite3.connect(f).execute("SELECT COUNT(*) FROM users WHERE line_user_id = 'UCOPY'").fetchone()[0] == 1

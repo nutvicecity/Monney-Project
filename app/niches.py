@@ -1,4 +1,4 @@
-"""Customer niches: one codebase, one bot per niche (set NICHE in each Railway service).
+"""Customer niches: one codebase, one bot per niche (set NICHE in each deployed service).
 
 Everything that differs between bots lives here: the AI instructions, chat texts,
 marketing-clip script, rich-menu labels and brand colours. Payments, referrals,

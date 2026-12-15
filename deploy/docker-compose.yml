@@ -1,0 +1,24 @@
+# DigitalOcean Droplet: 2 บอท (seller, realestate) + Caddy (HTTPS อัตโนมัติ)
+# ใช้: cd deploy && cp env.seller.example env.seller && cp env.realestate.example env.realestate
+#      cp domains.example .env && docker compose up -d --build
+services:
+  seller:
+    build: ..
+    restart: unless-stopped
+    env_file: env.seller
+    environment: {NICHE: seller, DB_PATH: /data/bot.db, PORT: "8000"}
+    volumes: [seller-data:/data]
+  realestate:
+    build: ..
+    restart: unless-stopped
+    env_file: env.realestate
+    environment: {NICHE: realestate, DB_PATH: /data/bot.db, PORT: "8000"}
+    volumes: [realestate-data:/data]
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment: [SELLER_DOMAIN, REALESTATE_DOMAIN]
+    volumes: [./Caddyfile:/etc/caddy/Caddyfile:ro, caddy-data:/data, caddy-config:/config]
+    depends_on: [seller, realestate]
+volumes: {seller-data: {}, realestate-data: {}, caddy-data: {}, caddy-config: {}}

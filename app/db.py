@@ -127,6 +127,21 @@ class Database:
                 ).fetchone()
             return row
 
+    def snapshot(self) -> bytes:
+        """A consistent copy of the whole database as one SQLite file (for moving servers / backups)."""
+        import os
+        import tempfile
+        fd, tmp = tempfile.mkstemp(suffix=".db")
+        os.close(fd)
+        try:
+            dst = sqlite3.connect(tmp)
+            with self._lock:
+                self._conn.backup(dst)
+            dst.close()
+            return Path(tmp).read_bytes()
+        finally:
+            os.unlink(tmp)
+
     def access_status(self, user_id: str, trial_days: int) -> tuple[str, datetime | None]:
         """Return ('paid'|'trial'|'expired', access_end)."""
         row = self.get_or_create_user(user_id, trial_days)

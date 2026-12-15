@@ -1,0 +1,70 @@
+name: Deploy bots (DigitalOcean)
+
+# Sends the code (and, on a manual run, the secrets) to the monney-bots droplet over SSH.
+# Secrets: BOTS_HOST (droplet IP), BOTS_SSH_KEY (private key, its public half is on the droplet),
+#          BOTS_ENV_SELLER / BOTS_ENV_REALESTATE (each app's Railway "Raw Editor" text).
+# The droplet only runs /usr/local/bin/bots-ssh.sh for this key (see deploy/bots-ssh.sh).
+on:
+  workflow_dispatch:
+    inputs:
+      send_env:
+        description: "ส่งค่าลับ (BOTS_ENV_*) ไปเครื่องด้วย"
+        type: boolean
+        default: true
+      live:
+        description: "เปิดโหมดจริง (ส่งแจ้งเตือน/คลิปรายวันถึงลูกค้า) ติ๊กเฉพาะตอนย้าย LINE มาที่เครื่องนี้แล้ว"
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - "app/*.py"
+      - "Dockerfile"
+      - "requirements.txt"
+      - "deploy/docker-compose.yml"
+      - "deploy/Caddyfile"
+      - "deploy/bots-ssh.sh"
+      - ".github/workflows/deploy-bots.yml"
+
+concurrency:
+  group: deploy-bots
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare SSH
+        env:
+          KEY: ${{ secrets.BOTS_SSH_KEY }}
+          HOST: ${{ secrets.BOTS_HOST }}
+        run: |
+          test -n "$KEY" && test -n "$HOST" || { echo "ยังไม่ได้สร้าง secret BOTS_SSH_KEY และ BOTS_HOST"; exit 1; }
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$KEY" | tr -d '\r' > ~/.ssh/bots && chmod 600 ~/.ssh/bots
+          ssh-keygen -y -f ~/.ssh/bots > /dev/null || { echo "BOTS_SSH_KEY ไม่ใช่กุญแจที่ถูกต้อง (ต้องวางทั้งไฟล์ ตั้งแต่ BEGIN ถึง END)"; exit 1; }
+          ssh-keyscan -T 10 "$HOST" >> ~/.ssh/known_hosts
+      - name: Send secrets
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.send_env }}
+        env:
+          HOST: ${{ secrets.BOTS_HOST }}
+          ENV_SELLER: ${{ secrets.BOTS_ENV_SELLER }}
+          ENV_REALESTATE: ${{ secrets.BOTS_ENV_REALESTATE }}
+          LIVE: ${{ inputs.live && 'live' || '' }}
+        run: |
+          S="ssh -i ~/.ssh/bots -o IdentitiesOnly=yes root@$HOST"
+          test -n "$ENV_SELLER" || { echo "ยังไม่ได้สร้าง secret BOTS_ENV_SELLER"; exit 1; }
+          test -n "$ENV_REALESTATE" || { echo "ยังไม่ได้สร้าง secret BOTS_ENV_REALESTATE"; exit 1; }
+          printf '%s\n' "$ENV_SELLER" | $S "env seller $LIVE"
+          printf '%s\n' "$ENV_REALESTATE" | $S "env realestate $LIVE"
+      - name: Send code and restart
+        env:
+          HOST: ${{ secrets.BOTS_HOST }}
+        run: |
+          tar czf - --exclude=app/food app Dockerfile requirements.txt deploy \
+            | ssh -i ~/.ssh/bots -o IdentitiesOnly=yes "root@$HOST" "deploy"

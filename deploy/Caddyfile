@@ -1,0 +1,6 @@
+{$SELLER_DOMAIN} {
+	reverse_proxy seller:8000
+}
+{$REALESTATE_DOMAIN} {
+	reverse_proxy realestate:8000
+}
