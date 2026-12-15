@@ -1,9 +1,12 @@
 name: Move bot database from Railway
 
 # Copies one bot's database (members, payments, agents) from its Railway URL to the bots droplet.
-# Needs the app's ADMIN_TOKEN as secret SELLER_ADMIN_TOKEN or REALESTATE_ADMIN_TOKEN, and the new /admin/backup
+# The app's ADMIN_TOKEN is read from the BOTS_ENV_SELLER / BOTS_ENV_REALESTATE secret (no extra secret), and the new /admin/backup
 # endpoint already running on Railway (merge to main first). Run it again right before switching LINE over, so nothing is lost.
 on:
+  push:            # only so GitHub registers the manual button; the job below runs for manual runs only
+    branches: [main]
+    paths: [".github/workflows/move-bot-db.yml"]
   workflow_dispatch:
     inputs:
       app:
@@ -20,6 +23,7 @@ permissions:
 
 jobs:
   move:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -27,11 +31,12 @@ jobs:
         env:
           KEY: ${{ secrets.BOTS_SSH_KEY }}
           HOST: ${{ secrets.BOTS_HOST }}
-          TOKEN: ${{ inputs.app == 'seller' && secrets.SELLER_ADMIN_TOKEN || secrets.REALESTATE_ADMIN_TOKEN }}
+          ENV_TEXT: ${{ inputs.app == 'seller' && secrets.BOTS_ENV_SELLER || secrets.BOTS_ENV_REALESTATE }}
           APP: ${{ inputs.app }}
           URL: ${{ inputs.railway_url }}
         run: |
-          test -n "$TOKEN" || { echo "ยังไม่ได้สร้าง secret ${APP^^}_ADMIN_TOKEN"; exit 1; }
+          TOKEN=$(printf '%s\n' "$ENV_TEXT" | tr -d '\r' | grep -E '^ADMIN_TOKEN=' | head -1 | cut -d= -f2- | sed -e 's/^["'"'"']//' -e 's/["'"'"']$//')
+          test -n "$TOKEN" || { echo "ไม่พบบรรทัด ADMIN_TOKEN=... ใน BOTS_ENV_${APP^^} (ชื่อตัวแปรต้องเป็น ADMIN_TOKEN ตรง ๆ)"; exit 1; }
           case "$URL" in https://*) ;; *) echo "ที่อยู่ต้องขึ้นต้นด้วย https://"; exit 1;; esac
           curl -fsS --max-time 120 -H "Authorization: Bearer $TOKEN" "${URL%/}/admin/backup" -o bot.db \
             || { echo "ดาวน์โหลดจาก Railway ไม่สำเร็จ: ตรวจว่า merge โค้ดล่าสุดแล้ว และ ADMIN_TOKEN ถูกต้อง"; exit 1; }
