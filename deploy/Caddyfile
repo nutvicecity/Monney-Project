@@ -1,6 +1,8 @@
-{$SELLER_DOMAIN} {
+# SELLER_DOMAIN / REALESTATE_DOMAIN: the main name of each bot. *_ALIASES: other names for the same bot
+# (space-separated, may be empty). Both come from deploy/.env, which the Deploy bots workflow writes.
+{$SELLER_DOMAIN} {$SELLER_ALIASES} {
 	reverse_proxy seller:8000
 }
-{$REALESTATE_DOMAIN} {
+{$REALESTATE_DOMAIN} {$REALESTATE_ALIASES} {
 	reverse_proxy realestate:8000
 }

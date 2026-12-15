@@ -32,6 +32,13 @@ def test_contact_details_only_when_configured_and_escaped():
     assert "mailto:me@example.com" in page and "ร้าน &lt;ต้น&gt;" in page and "080" in page
 
 
+def test_address_shown_on_every_page_when_set():
+    c = client_for(line_bot_id="@x", business_address="1 ถนน <สุข> กรุงเทพ")
+    for path in ("/", "/terms", "/privacy", "/refund"):
+        assert "ที่อยู่: 1 ถนน &lt;สุข&gt; กรุงเทพ" in c.get(path).text
+    assert "ที่อยู่:" not in client_for(line_bot_id="@x").get("/").text
+
+
 def test_realestate_site_uses_its_brand():
     page = client_for(niche="realestate", line_bot_id="@estate").get("/").text
     assert "ประกาศอสังหา AI" in page and "rgb(29,78,216)" in page and "แคปชันขายดี" not in page

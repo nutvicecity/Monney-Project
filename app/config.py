@@ -28,6 +28,7 @@ class Settings:
     business_name: str = ""   # shown on the website as the service provider
     contact_email: str = ""   # public on the website; optional
     contact_phone: str = ""   # public on the website; optional
+    business_address: str = ""   # public on the website; payment providers ask for it
     admin_line_user_id: str = ""
     line_bot_id: str = "@543tmnev"
     marketing_daily: bool = True
@@ -94,6 +95,7 @@ def load_settings() -> Settings:
         business_name=_env("BUSINESS_NAME", ""),
         contact_email=_env("CONTACT_EMAIL", ""),
         contact_phone=_env("CONTACT_PHONE", ""),
+        business_address=_env("BUSINESS_ADDRESS", ""),
         admin_line_user_id=_env("ADMIN_LINE_USER_ID", ""),
         # The original bot's ID is only a safe default for that bot; other niches must set it.
         line_bot_id=_env("LINE_BOT_ID", "@543tmnev" if niche == "seller" else ""),
