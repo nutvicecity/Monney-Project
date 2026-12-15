@@ -14,7 +14,7 @@
 
 ## GitHub Secrets ที่ต้องมี
 `BOTS_HOST` (IP เครื่อง) · `BOTS_SSH_KEY` (กุญแจส่วนตัว) · `BOTS_ENV_SELLER` · `BOTS_ENV_REALESTATE` (ข้อความจาก Railway → Variables → Raw Editor ของแต่ละบอท)
-สำหรับย้ายฐานข้อมูล: `SELLER_ADMIN_TOKEN`, `REALESTATE_ADMIN_TOKEN` (ADMIN_TOKEN ของแต่ละบอท)
+ย้ายฐานข้อมูลใช้ `ADMIN_TOKEN` ที่อยู่ใน `BOTS_ENV_*` อยู่แล้ว (ตัวแปรต้องชื่อ `ADMIN_TOKEN` ตรง ๆ)
 
 ## โหมดทดสอบ / โหมดจริง
 ตอนส่งค่าลับโดยไม่ติ๊ก `live` ระบบปิด `MARKETING_DAILY` และ `REMINDERS_DAILY` ให้ เพราะ Railway ยังรันบอทตัวเดียวกันอยู่
