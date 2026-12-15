@@ -11,5 +11,6 @@ write_files:
 runcmd:
   - [sh, -c, "fallocate -l 1G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile && echo '/swapfile none swap sw 0 0' >> /etc/fstab"]
   - [sh, -c, "mkdir -p /opt/bots/deploy /root/.ssh && chmod 700 /root/.ssh"]
-  - [sh, -c, "echo 'command=\"/usr/local/bin/bots-ssh.sh\",restrict __PUBKEY__' >> /root/.ssh/authorized_keys && chmod 600 /root/.ssh/authorized_keys"]
+  - [sh, -c, "echo 'command=\"/usr/local/bin/bots-ssh.sh\",restrict __PUBKEY__' > /root/.ssh/authorized_keys && chmod 600 /root/.ssh/authorized_keys"]
+  - [sh, -c, "chage -I -1 -E -1 -m 0 -M 99999 -d $(date +%F) root"]   # a droplet made without a DO-account key starts with root's password expired, which blocks key logins
   - [systemctl, enable, --now, docker]
