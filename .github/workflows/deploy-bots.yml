@@ -3,6 +3,7 @@ name: Deploy bots (DigitalOcean)
 # Sends the code (and, on a manual run, the secrets) to the monney-bots droplet over SSH.
 # Secrets: BOTS_HOST (droplet IP), BOTS_SSH_KEY (private key, its public half is on the droplet),
 #          BOTS_ENV_SELLER / BOTS_ENV_REALESTATE (each app's Railway "Raw Editor" text).
+#          Optional: BOTS_ENV_SELLER_EXTRA = extra lines (e.g. BUSINESS_NAME, CONTACT_EMAIL) appended to the seller env.
 # The droplet only runs /usr/local/bin/bots-ssh.sh for this key (see deploy/bots-ssh.sh).
 on:
   workflow_dispatch:
@@ -86,13 +87,14 @@ jobs:
         env:
           HOST: ${{ secrets.BOTS_HOST }}
           ENV_SELLER: ${{ secrets.BOTS_ENV_SELLER }}
+          ENV_SELLER_EXTRA: ${{ secrets.BOTS_ENV_SELLER_EXTRA }}
           ENV_REALESTATE: ${{ secrets.BOTS_ENV_REALESTATE }}
           LIVE: ${{ inputs.live && 'live' || '' }}
         run: |
           S="ssh -i ~/.ssh/bots -o IdentitiesOnly=yes root@$HOST"
           test -n "$ENV_SELLER" || { echo "ยังไม่ได้สร้าง secret BOTS_ENV_SELLER"; exit 1; }
           test -n "$ENV_REALESTATE" || { echo "ยังไม่ได้สร้าง secret BOTS_ENV_REALESTATE"; exit 1; }
-          printf '%s\n' "$ENV_SELLER" | $S "env seller $LIVE"
+          printf '%s\n%s\n' "$ENV_SELLER" "$ENV_SELLER_EXTRA" | $S "env seller $LIVE"
           printf '%s\n' "$ENV_REALESTATE" | $S "env realestate $LIVE"
       - name: Send code and restart
         env:
@@ -106,10 +108,11 @@ jobs:
         env:
           HOST: ${{ secrets.BOTS_HOST }}
           ENV_SELLER: ${{ secrets.BOTS_ENV_SELLER }}
+          ENV_SELLER_EXTRA: ${{ secrets.BOTS_ENV_SELLER_EXTRA }}
           ENV_REALESTATE: ${{ secrets.BOTS_ENV_REALESTATE }}
           LIVE: ${{ inputs.live && 'live' || '' }}
         run: |
           S="ssh -i ~/.ssh/bots -o IdentitiesOnly=yes root@$HOST"
-          printf '%s\n' "$ENV_SELLER" | $S "env seller $LIVE"
+          printf '%s\n%s\n' "$ENV_SELLER" "$ENV_SELLER_EXTRA" | $S "env seller $LIVE"
           printf '%s\n' "$ENV_REALESTATE" | $S "env realestate $LIVE"
           tar czf - --exclude=app/food app Dockerfile requirements.txt deploy | $S "deploy"
