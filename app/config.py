@@ -52,7 +52,7 @@ class Settings:
 
 
 def _env(name: str, default: str = "") -> str:
-    """Read a variable; blank values and stray quotes (e.g. NAME="" pasted into Railway's
+    """Read a variable; blank values and stray quotes (e.g. NAME="" pasted into a host's
     raw editor) fall back to the default instead of becoming an empty setting."""
     value = os.environ.get(name, "").strip().strip('"').strip("'").strip()
     return value or default

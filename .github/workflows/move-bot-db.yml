@@ -1,0 +1,43 @@
+name: Move bot database from Railway
+
+# Copies one bot's database (members, payments, agents) from its Railway URL to the bots droplet.
+# Needs the app's ADMIN_TOKEN as secret SELLER_ADMIN_TOKEN or REALESTATE_ADMIN_TOKEN, and the new /admin/backup
+# endpoint already running on Railway (merge to main first). Run it again right before switching LINE over, so nothing is lost.
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: "บอทไหน"
+        type: choice
+        options: [seller, realestate]
+      railway_url:
+        description: "ที่อยู่เว็บของบอทบน Railway เช่น https://xxxx.up.railway.app"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  move:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Copy it
+        env:
+          KEY: ${{ secrets.BOTS_SSH_KEY }}
+          HOST: ${{ secrets.BOTS_HOST }}
+          TOKEN: ${{ inputs.app == 'seller' && secrets.SELLER_ADMIN_TOKEN || secrets.REALESTATE_ADMIN_TOKEN }}
+          APP: ${{ inputs.app }}
+          URL: ${{ inputs.railway_url }}
+        run: |
+          test -n "$TOKEN" || { echo "ยังไม่ได้สร้าง secret ${APP^^}_ADMIN_TOKEN"; exit 1; }
+          case "$URL" in https://*) ;; *) echo "ที่อยู่ต้องขึ้นต้นด้วย https://"; exit 1;; esac
+          curl -fsS --max-time 120 -H "Authorization: Bearer $TOKEN" "${URL%/}/admin/backup" -o bot.db \
+            || { echo "ดาวน์โหลดจาก Railway ไม่สำเร็จ: ตรวจว่า merge โค้ดล่าสุดแล้ว และ ADMIN_TOKEN ถูกต้อง"; exit 1; }
+          head -c 15 bot.db | grep -q 'SQLite format 3' || { echo "ไฟล์ที่ได้ไม่ใช่ฐานข้อมูล"; exit 1; }
+          echo "ได้ฐานข้อมูล $(stat -c %s bot.db) ไบต์"
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$KEY" | tr -d '\r' > ~/.ssh/bots && chmod 600 ~/.ssh/bots
+          ssh-keyscan -T 10 "$HOST" >> ~/.ssh/known_hosts
+          ssh -i ~/.ssh/bots -o IdentitiesOnly=yes "root@$HOST" "restore $APP" < bot.db

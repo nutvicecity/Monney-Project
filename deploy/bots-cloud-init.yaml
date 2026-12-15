@@ -1,0 +1,15 @@
+#cloud-config
+# user_data for the "monney-bots" droplet (Ubuntu 24.04). Fill in with:  python3 deploy/make-cloud-init.py "<ssh public key>"
+# It installs Docker, adds 1 GB swap (image builds), and lets the GitHub deploy key do exactly one thing: run bots-ssh.sh.
+package_update: true
+packages: [docker.io, docker-compose-v2, curl]
+write_files:
+  - path: /usr/local/bin/bots-ssh.sh
+    permissions: "0755"
+    encoding: b64
+    content: __HANDLER_B64__
+runcmd:
+  - [sh, -c, "fallocate -l 1G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile && echo '/swapfile none swap sw 0 0' >> /etc/fstab"]
+  - [sh, -c, "mkdir -p /opt/bots/deploy /root/.ssh && chmod 700 /root/.ssh"]
+  - [sh, -c, "echo 'command=\"/usr/local/bin/bots-ssh.sh\",restrict __PUBKEY__' >> /root/.ssh/authorized_keys && chmod 600 /root/.ssh/authorized_keys"]
+  - [systemctl, enable, --now, docker]

@@ -37,6 +37,8 @@
 - ทดสอบ: `python -m pytest -q` (141 ผ่าน ณ วันที่อัปเดต)
 - README.md มีรายละเอียดการติดตั้ง/การตั้งค่าเพิ่มเติม
 
+- **บอท 2 ตัว (แคปชั่น/อสังหา) กำลังย้ายจาก Railway ไป DigitalOcean (droplet monney-bots)**: รายละเอียดทั้งหมดใน `docs/BOTS-DEPLOY.md` (ผ่าน GitHub Actions ไม่ต้องเข้า Console) · Railway ทดลองหมดราว 22 ธ.ค. · ห้ามแตะ food-order-app-2
+
 ## 4. คำสั่งที่ใช้บ่อย (บนดรอปเล็ต หรือ `ssh` จาก PowerShell)
 - อัปเดตแอป: `sh /opt/food/update.sh` (ดึง `main`) -- ปกติ Actions ทำให้เอง
 - backup เอง: `sh /opt/food/backup.sh` (ปกติ cron รันทุกคืน 20:17 เวลาเซิร์ฟเวอร์ UTC = ตี 3 ไทย, เก็บ `/opt/food/backups/` 14 วัน, log `backup.log`); เจ้าของดาวน์โหลดสำเนาได้ที่ /shop > ร้านทั้งหมด > ดาวน์โหลด backup

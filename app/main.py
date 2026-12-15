@@ -240,6 +240,12 @@ def create_app(handler: BotHandler | None = None) -> FastAPI:
         await growth.reward_referrer(h.db, h.line, h.s, req.user_id)
         return {"user_id": req.user_id, "paid_until": end.isoformat()}
 
+    @app.get("/admin/backup", dependencies=[Depends(require_admin)])
+    async def backup(h: BotHandler = Depends(get_handler)):
+        """The whole database as one SQLite file (used by the 'Move bot database' workflow)."""
+        return Response(h.db.snapshot(), media_type="application/octet-stream",
+                        headers={"Content-Disposition": 'attachment; filename="bot.db"', "Cache-Control": "no-store"})
+
     @app.get("/admin/stats", dependencies=[Depends(require_admin)])
     async def stats(h: BotHandler = Depends(get_handler)):
         return h.db.stats()
