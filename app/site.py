@@ -31,6 +31,8 @@ def _contact_items(s: Settings) -> list[str]:
         items.append(f'อีเมล: <a href="mailto:{e}">{e}</a>')
     if s.contact_phone:
         items.append(f"โทร: {escape(s.contact_phone)}")
+    if s.business_address:
+        items.append(f"ที่อยู่: {escape(s.business_address)}")
     return items
 
 

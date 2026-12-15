@@ -1,3 +1,6 @@
-# ไม่มีโดเมนของตัวเอง ใช้ sslip.io ได้ (ได้ HTTPS ฟรี) เช่น IP 203.0.113.10:
+# deploy/.env on the droplet. The Deploy bots workflow writes it from deploy/domains.conf and BOTS_HOST.
+# Without a domain of your own, sslip.io gives free HTTPS names for the IP, e.g. 203.0.113.10:
 SELLER_DOMAIN=seller.203-0-113-10.sslip.io
+SELLER_ALIASES=""
 REALESTATE_DOMAIN=realestate.203-0-113-10.sslip.io
+REALESTATE_ALIASES=""

@@ -18,7 +18,7 @@ services:
     image: caddy:2
     restart: unless-stopped
     ports: ["80:80", "443:443"]
-    environment: [SELLER_DOMAIN, REALESTATE_DOMAIN]
+    environment: [SELLER_DOMAIN, SELLER_ALIASES, REALESTATE_DOMAIN, REALESTATE_ALIASES]
     volumes: [./Caddyfile:/etc/caddy/Caddyfile:ro, caddy-data:/data, caddy-config:/config]
     depends_on: [seller, realestate]
 volumes: {seller-data: {}, realestate-data: {}, caddy-data: {}, caddy-config: {}}

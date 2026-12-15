@@ -8,6 +8,7 @@
 |---|---|
 | `deploy/docker-compose.yml`, `Caddyfile` | บอท 2 ตัว + Caddy (HTTPS อัตโนมัติด้วยโดเมน sslip.io ตาม IP เครื่อง) |
 | `deploy/bots-cloud-init.yaml` + `make-cloud-init.py` | ตั้งเครื่องใหม่ครั้งแรก (Docker, swap, ใส่กุญแจสาธารณะ) |
+| `deploy/domains.conf` | ชื่อโดเมนจริงของแต่ละบอท (ใช้เมื่อ DNS ชี้มาแล้ว) |
 | `deploy/bots-ssh.sh` | คำสั่งเดียวที่กุญแจ GitHub ทำได้: `deploy`, `env`, `restore`, `status`, `logs` |
 | `.github/workflows/deploy-bots.yml` | ส่งโค้ด/ค่าลับขึ้นเครื่อง (ทำเองเมื่อ merge โค้ดบอทเข้า main) |
 | `.github/workflows/move-bot-db.yml` | ดึงฐานข้อมูลจาก Railway (`/admin/backup`) ไปใส่เครื่องใหม่ |
@@ -26,3 +27,10 @@
 3. ย้าย Webhook: LINE `/callback` และ Omise `/webhooks/omise` ไปโดเมนใหม่ (ทีละบอท) ทดสอบส่งข้อความ
 4. รัน **Move bot database** อีกรอบ แล้วรัน **Deploy bots** พร้อมติ๊ก `live`
 5. ดูผ่านอย่างน้อย 2–3 วัน แล้วค่อยปิด Railway
+
+## ใช้โดเมนของตัวเอง (nutlab.in.th)
+ชื่อโดเมนจริงอยู่ใน `deploy/domains.conf` ตอนนี้: แคปชั่นขายดี = `caption.nutlab.in.th` (และ `nutlab.in.th` จนกว่าเว็บหลักจะพร้อม), อสังหา = `baan.nutlab.in.th`
+1. ตั้ง A record ที่ THNIC: `caption`, `baan` และ `@` ชี้ไปที่ IP เครื่อง (ค่าเดียวกับ secret `BOTS_HOST`)
+2. รัน **Deploy bots** ติ๊ก `send_env` (ติ๊ก `live` ด้วยถ้าบอทรันจริงบนเครื่องนี้อยู่แล้ว) ชื่อที่ DNS ยังไม่ชี้มาจะถูกข้ามพร้อมคำเตือน ชื่อ sslip.io เดิมยังใช้ได้ตลอด
+3. เปิด `https://caption.nutlab.in.th/health` แล้วย้าย Webhook: LINE `/callback` ของแต่ละบอท และ Omise `/webhooks/omise` ไปชื่อใหม่
+ที่อยู่บนหน้าเว็บมาจาก `BUSINESS_ADDRESS` ใน `BOTS_ENV_SELLER` / `BOTS_ENV_REALESTATE`

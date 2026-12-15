@@ -24,6 +24,7 @@ on:
       - "deploy/docker-compose.yml"
       - "deploy/Caddyfile"
       - "deploy/bots-ssh.sh"
+      - "deploy/domains.conf"
       - ".github/workflows/deploy-bots.yml"
 
 concurrency:
@@ -56,6 +57,30 @@ jobs:
           # A droplet made with the key attached in DigitalOcean also lists it as an unrestricted key. Drop that line so only
           # the restricted one (forced to bots-ssh.sh) is left. Safe to repeat: once restricted, this command is refused and ignored.
           ssh -i ~/.ssh/bots -o IdentitiesOnly=yes "root@$HOST" "sed -i '/^ssh-/d' /root/.ssh/authorized_keys" || true
+      - name: Domain names
+        env:
+          HOST: ${{ secrets.BOTS_HOST }}
+        run: |
+          # deploy/.env on the droplet: each bot's main name and its other names, for Caddy and PUBLIC_BASE_URL.
+          # A name from deploy/domains.conf is used only once its DNS points at the droplet; the sslip.io names always stay.
+          case "$HOST" in *[!0-9.]*|"") echo "BOTS_HOST is not an IPv4 address: the droplet keeps its own deploy/.env"; exit 0;; esac
+          dash=$(echo "$HOST" | tr . -)
+          . deploy/domains.conf
+          ready() {
+            for n in $1; do
+              got=$(getent ahostsv4 "$n" | awk '{print $1; exit}' || true)
+              if [ "$got" = "$HOST" ]; then printf '%s ' "$n"
+              else echo "::warning::$n ยังไม่ชี้มาที่ $HOST (ตอนนี้: ${got:-ไม่พบใน DNS}) ข้ามชื่อนี้ไปก่อน ตั้ง A record แล้วรัน Deploy bots ใหม่" >&2; fi
+            done
+          }
+          line() {   # $1 = SELLER or REALESTATE, $2 = names that are ready, $3 = sslip.io name
+            main=${2%% *}
+            if [ -n "$main" ]; then others="${2#"$main"} $3"; else main=$3; others=""; fi
+            printf '%s_DOMAIN=%s\n%s_ALIASES="%s"\n' "$1" "$main" "$1" "$(echo $others)"
+          }
+          { line SELLER "$(ready "$SELLER_NAMES")" "seller.$dash.sslip.io"
+            line REALESTATE "$(ready "$REALESTATE_NAMES")" "realestate.$dash.sslip.io"; } > deploy/.env
+          cat deploy/.env
       - name: Send secrets
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.send_env }}
         env:
@@ -75,3 +100,16 @@ jobs:
         run: |
           tar czf - --exclude=app/food app Dockerfile requirements.txt deploy \
             | ssh -i ~/.ssh/bots -o IdentitiesOnly=yes "root@$HOST" "deploy"
+      - name: Send secrets again and restart (PUBLIC_BASE_URL follows the main name)
+        # The droplet only learns new names from deploy/.env, which arrives with the code, so the secrets go once more.
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.send_env }}
+        env:
+          HOST: ${{ secrets.BOTS_HOST }}
+          ENV_SELLER: ${{ secrets.BOTS_ENV_SELLER }}
+          ENV_REALESTATE: ${{ secrets.BOTS_ENV_REALESTATE }}
+          LIVE: ${{ inputs.live && 'live' || '' }}
+        run: |
+          S="ssh -i ~/.ssh/bots -o IdentitiesOnly=yes root@$HOST"
+          printf '%s\n' "$ENV_SELLER" | $S "env seller $LIVE"
+          printf '%s\n' "$ENV_REALESTATE" | $S "env realestate $LIVE"
+          tar czf - --exclude=app/food app Dockerfile requirements.txt deploy | $S "deploy"
