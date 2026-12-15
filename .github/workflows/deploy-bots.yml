@@ -49,6 +49,13 @@ jobs:
           printf '%s\n' "$KEY" | tr -d '\r' > ~/.ssh/bots && chmod 600 ~/.ssh/bots
           ssh-keygen -y -f ~/.ssh/bots > /dev/null || { echo "BOTS_SSH_KEY ไม่ใช่กุญแจที่ถูกต้อง (ต้องวางทั้งไฟล์ ตั้งแต่ BEGIN ถึง END)"; exit 1; }
           ssh-keyscan -T 10 "$HOST" >> ~/.ssh/known_hosts
+      - name: Lock the key to the deploy script
+        env:
+          HOST: ${{ secrets.BOTS_HOST }}
+        run: |
+          # A droplet made with the key attached in DigitalOcean also lists it as an unrestricted key. Drop that line so only
+          # the restricted one (forced to bots-ssh.sh) is left. Safe to repeat: once restricted, this command is refused and ignored.
+          ssh -i ~/.ssh/bots -o IdentitiesOnly=yes "root@$HOST" "sed -i '/^ssh-/d' /root/.ssh/authorized_keys" || true
       - name: Send secrets
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.send_env }}
         env:
