@@ -8,17 +8,22 @@
 ทุกบอทใช้ระบบเดียวกัน (รับเงิน Omise, ชวนเพื่อน, พาร์ทเนอร์, เตือนหมดอายุ, คลิปการตลาด, รายงาน)
 สิ่งที่ต่างกันอยู่ใน `app/niches.py` ไฟล์เดียว (คำสั่ง AI, ข้อความในแชท, คลิป, เมนู, สีแบรนด์)
 
-## เพิ่มบอทใหม่บน Railway (เช่น ประกาศอสังหา AI)
+## Deploy บน DigitalOcean (Droplet + Docker Compose)
 
-1. สร้าง LINE OA ใหม่ + เปิด Messaging API (Provider ใหม่)
-2. Railway → โปรเจกต์เดิม → **+ New → GitHub Repo → Monney-Project** (branch `main`)
-3. Variables ของ service ใหม่: `NICHE=realestate`, `LINE_BOT_ID=@ไอดีบอทใหม่`, key LINE ของบอทใหม่,
-   `DEEPSEEK_API_KEY`, `OMISE_SECRET_KEY`, `ADMIN_TOKEN`, `ADMIN_LINE_USER_ID`, `DB_PATH=/data/bot.db`, `PORT=8000`
-4. เพิ่ม **Volume ใหม่** ที่ `/data` (ห้ามใช้ร่วมกับบอทอื่น)
-5. Generate Domain → ใส่ `PUBLIC_BASE_URL` → Webhook ใน LINE เป็น `/callback`
-6. Omise มี webhook ได้ endpoint เดียว: ระบบตรวจ charge ซ้ำเองผ่านหน้า QR และคำสั่ง `/admin/reconcile`
-   (ดูหัวข้อ "Omise กับหลายบอท" ด้านล่าง)
-7. พิมพ์ `ตั้งเมนู` ในแชทบอทใหม่ และอัปโหลดโลโก้จาก `brand/realestate/`
+ทุกบอทรันบน Droplet เครื่องเดียว (SQLite ต้องใช้ดิสก์ถาวร จึงใช้ App Platform ไม่ได้) ไฟล์อยู่ใน `deploy/`
+
+1. สร้าง Droplet Ubuntu 24.04 (แนะนำ 2GB RAM ขึ้นไป เพราะมี ffmpeg) ลง Docker: `curl -fsSL https://get.docker.com | sh`
+2. `git clone` repo นี้ แล้ว `cd Monney-Project/deploy`
+3. `cp env.seller.example env.seller` และ `cp env.realestate.example env.realestate` แล้วกรอกค่า
+   (LINE, DEEPSEEK/ANTHROPIC, OMISE, ADMIN_TOKEN ฯลฯ — คัดลอกจาก Variables เดิมบน Railway; `PUBLIC_BASE_URL` เป็นโดเมนใหม่)
+4. `cp domains.example .env` แก้โดเมนของแต่ละบอท (ไม่มีโดเมนใช้ `xxx.<ip-ขีดคั่น>.sslip.io` ได้) แล้ว `docker compose up -d --build`
+   Caddy ออกใบ HTTPS ให้เอง
+5. ย้ายข้อมูลลูกค้า: ดาวน์โหลด `/data/bot.db` จาก Railway แล้ว `./migrate-data.sh seller bot.db`
+   (ทำแบบเดียวกันกับ `realestate`)
+6. เปลี่ยน Webhook ใน LINE Console เป็น `https://<โดเมนใหม่>/callback` และ Omise เป็น `/webhooks/omise` แล้วทดสอบก่อนปิด Railway
+7. พิมพ์ `ตั้งเมนู` ในแชทบอทหลังย้าย (ถ้าจำเป็น)
+
+เพิ่มบอทใหม่: เพิ่ม service ใน `deploy/docker-compose.yml` + โดเมนใน `Caddyfile` โดยใช้ `NICHE` และ volume ของตัวเอง (ห้ามใช้ volume ร่วมกัน)
 
 # (เดิม) บอท LINE เขียนคอนเทนต์ขายของ
 
@@ -63,7 +68,7 @@
 
 ### Deploy ขึ้นเซิร์ฟเวอร์จริง
 
-มี `Dockerfile` ให้แล้ว ใช้ได้กับ Railway, Render, Fly.io หรือ Google Cloud Run
+มี `Dockerfile` ให้แล้ว ใช้ได้กับ DigitalOcean Droplet (ดู `deploy/`), Fly.io หรือ Google Cloud Run
 ต้องต่อ volume ไว้ที่ `/data` เพื่อให้ฐานข้อมูล SQLite ไม่หายตอน deploy ใหม่
 
 ## รับเงินอัตโนมัติด้วย Omise
@@ -98,7 +103,7 @@ Omise ส่ง webhook มา → ระบบถาม Omise อีกรอ�
 ## สั่งงานแอดมินผ่านแชท LINE
 
 1. พิมพ์ `ไอดีฉัน` ในแชทบอท แล้วคัดลอกไอดีที่ได้ (ขึ้นต้นด้วย `U`)
-2. ใส่ใน Railway → Variables: `ADMIN_LINE_USER_ID` = ไอดีนั้น แล้ว Redeploy
+2. ใส่ใน `deploy/env.<niche>`: `ADMIN_LINE_USER_ID` = ไอดีนั้น แล้ว `docker compose up -d`
 3. จากนั้นพิมพ์คำสั่งเหล่านี้ในแชทบอทได้ (เฉพาะไอดีแอดมินเท่านั้น):
 
 | คำสั่ง | ทำอะไร |
@@ -144,7 +149,7 @@ Omise ส่ง webhook มา → ระบบถาม Omise อีกรอ�
 
 ## หน้าเว็บของบริการ (ใช้ตอนขอเปิด Omise โหมดจริง)
 
-ทุกบอทมีหน้าเว็บของตัวเองบนโดเมน Railway อัตโนมัติ ใช้สีแบรนด์และข้อความของกลุ่มลูกค้านั้น:
+ทุกบอทมีหน้าเว็บของตัวเองบนโดเมนของตัวเอง ใช้สีแบรนด์และข้อความของกลุ่มลูกค้านั้น:
 
 | หน้า | เนื้อหา |
 |---|---|
@@ -153,7 +158,7 @@ Omise ส่ง webhook มา → ระบบถาม Omise อีกรอ�
 | `/privacy` | นโยบายความเป็นส่วนตัว (PDPA) เขียนตามการทำงานจริงของระบบ ไม่เก็บเนื้อหาข้อความหรือรูป และระบุผู้ให้บริการ AI ตาม key ที่ตั้งไว้ |
 | `/refund` | นโยบายยกเลิกและคืนเงิน (ไม่ต่ออายุอัตโนมัติ, คืนเงินได้ภายใน 7 วันถ้าบริการใช้ไม่ได้) |
 
-ตั้งค่าใน Railway → Variables (ไม่บังคับ แต่ Omise มักต้องการช่องทางติดต่อ):
+ตั้งค่าใน `deploy/env.<niche>` (ไม่บังคับ แต่ Omise มักต้องการช่องทางติดต่อ):
 `BUSINESS_NAME` (ชื่อผู้ให้บริการ), `CONTACT_EMAIL`, `CONTACT_PHONE` ทั้งหมดจะแสดงบนเว็บแบบสาธารณะ
 
 > นโยบายเป็นร่างเริ่มต้น ไม่ใช่คำแนะนำทางกฎหมาย ควรอ่านและปรับให้ตรงกับธุรกิจก่อนใช้จริง
