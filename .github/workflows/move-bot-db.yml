@@ -4,6 +4,9 @@ name: Move bot database from Railway
 # The app's ADMIN_TOKEN is read from the BOTS_ENV_SELLER / BOTS_ENV_REALESTATE secret (no extra secret), and the new /admin/backup
 # endpoint already running on Railway (merge to main first). Run it again right before switching LINE over, so nothing is lost.
 on:
+  push:            # only so GitHub registers the manual button; the job below runs for manual runs only
+    branches: [main]
+    paths: [".github/workflows/move-bot-db.yml"]
   workflow_dispatch:
     inputs:
       app:
@@ -20,6 +23,7 @@ permissions:
 
 jobs:
   move:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
