@@ -36,6 +36,18 @@ def _extract_json(text: str) -> dict:
     return data
 
 
+# A different opening style each day, so clips differ in shape and not only in product.
+ANGLES = [
+    "เปิดด้วยคำถามที่คนอยากรู้คำตอบ",
+    "เปิดด้วยตัวเลข (ราคา เวลา หรือจำนวน) ที่สะดุดตา",
+    "เปิดด้วยปัญหาที่เจอบ่อยในชีวิตจริง",
+    "เปิดด้วยเคล็ดลับที่น้อยคนรู้",
+    "เปิดด้วยเสียงบ่นของลูกค้าหรือแม่ค้า",
+    "เปิดด้วยการเปรียบเทียบก่อน-หลังใช้บอท",
+    "เปิดด้วยเรื่องเล่าสั้น ๆ 1 ประโยค",
+]
+
+
 class MarketingStudio:
     def __init__(self, generator, media_dir: Path, public_base_url: str, line_id: str, trial_days: int,
                  niche: Niche = SELLER):
@@ -46,15 +58,18 @@ class MarketingStudio:
         self.line_id = line_id
         self.trial_days = trial_days
 
-    def _recent_products(self, n: int = 14) -> list[str]:
+    def _recent(self, key: str, n: int = 30) -> list[str]:
         files = sorted(self.dir.glob("*.json"))[-n:]
         out = []
         for f in files:
             try:
-                out.append(json.loads(f.read_text())["product"])
+                out.append(json.loads(f.read_text())[key])
             except (OSError, ValueError, KeyError):
                 pass
         return out
+
+    def _recent_products(self, n: int = 30) -> list[str]:
+        return self._recent("product", n)
 
     def made_today(self) -> bool:
         today = datetime.now(BANGKOK).strftime("%Y%m%d")
@@ -63,11 +78,16 @@ class MarketingStudio:
     async def write_script(self) -> dict:
         now = datetime.now(BANGKOK)
         cats = self.niche.marketing_categories
-        category = cats[(now.toordinal() + len(self._recent_products())) % len(cats)]
+        category = cats[now.toordinal() % len(cats)]
+        angle = ANGLES[now.toordinal() % len(ANGLES)]
         recent = "\n".join(f"- {p}" for p in self._recent_products()) or "- (ยังไม่มี)"
+        hooks = "\n".join(f"- {h}" for h in self._recent("hook", 14)) or "- (ยังไม่มี)"
         system = (self.niche.marketing_prompt.replace("{brand}", self.niche.brand)
                   .replace("{line_id}", self.line_id).replace("{trial_days}", str(self.trial_days)))
-        user = f"{self.niche.marketing_category_label}: {category}\nตัวอย่างที่เคยใช้แล้ว ห้ามซ้ำ:\n{recent}"
+        user = (f"{self.niche.marketing_category_label}: {category}\n"
+                f"สไตล์การเปิดคลิปวันนี้: {angle}\n"
+                f"สินค้า/ตัวอย่างที่เคยใช้แล้ว ห้ามซ้ำหรือคล้าย:\n{recent}\n"
+                f"ประโยคเปิด (hook) ที่เคยใช้แล้ว ห้ามซ้ำหรือคล้าย:\n{hooks}")
         last_error: Exception | None = None
         for _ in range(2):  # models occasionally return broken JSON; try once more
             try:
