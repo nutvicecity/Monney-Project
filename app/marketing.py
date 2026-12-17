@@ -89,11 +89,16 @@ class MarketingStudio:
                 f"สินค้า/ตัวอย่างที่เคยใช้แล้ว ห้ามซ้ำหรือคล้าย:\n{recent}\n"
                 f"ประโยคเปิด (hook) ที่เคยใช้แล้ว ห้ามซ้ำหรือคล้าย:\n{hooks}")
         last_error: Exception | None = None
-        for _ in range(2):  # models occasionally return broken JSON; try once more
+        for attempt in range(3):  # models occasionally return empty/broken JSON; try again
             try:
-                return _extract_json(await self.gen.complete(system, user, max_tokens=2000))
-            except (ValueError, json.JSONDecodeError) as e:
+                # Thinking models can spend a small budget on reasoning and return nothing: give room.
+                reply = await self.gen.complete(system, user, max_tokens=4000 + 2000 * attempt)
+                if not reply.strip():
+                    raise ValueError("AI ตอบกลับว่างเปล่า")
+                return _extract_json(reply)
+            except (ValueError, RuntimeError) as e:  # JSONDecodeError is a ValueError
                 last_error = e
+                log.warning("Marketing script attempt %d failed: %s", attempt + 1, e)
         raise RuntimeError(f"Could not get a usable script: {last_error}")
 
     async def make_clip(self) -> dict:

@@ -90,7 +90,10 @@ class DeepSeekGenerator:
         if r.status_code != 200:
             raise RuntimeError(f"DeepSeek HTTP {r.status_code}: {r.text[:300]}")
         choice = (r.json().get("choices") or [{}])[0]
-        return ((choice.get("message") or {}).get("content") or "").strip()
+        text = ((choice.get("message") or {}).get("content") or "").strip()
+        if not text:
+            raise RuntimeError(f"DeepSeek returned empty text (finish_reason={choice.get('finish_reason')})")
+        return text
 
 
 NO_IMAGE_TEXT = (
