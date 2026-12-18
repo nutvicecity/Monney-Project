@@ -42,3 +42,24 @@ def test_address_shown_on_every_page_when_set():
 def test_realestate_site_uses_its_brand():
     page = client_for(niche="realestate", line_bot_id="@estate").get("/").text
     assert "ประกาศอสังหา AI" in page and "rgb(29,78,216)" in page and "แคปชันขายดี" not in page
+
+
+def test_owner_name_on_every_page_and_service_details():
+    c = client_for(line_bot_id="@x", business_name="Nutlab", owner_name="สมชาย <ใจดี>")
+    for path in ("/", "/terms", "/privacy", "/refund", "/checkout"):
+        assert "สมชาย &lt;ใจดี&gt;" in c.get(path).text
+    home = c.get("/").text
+    assert 'id="service"' in home and 'href="/checkout"' in home
+    assert "ผู้ให้บริการ:" not in client_for(line_bot_id="@x").get("/").text
+
+
+def test_refund_policy_has_clear_time_frames():
+    page = client_for(line_bot_id="@x").get("/refund").text
+    assert "48 ชั่วโมง" in page and "24 ชั่วโมง" in page and "3 วันทำการ" in page and "14 วัน" in page
+
+
+def test_checkout_disabled_without_omise():
+    c = client_for(line_bot_id="@x")
+    page = c.get("/checkout").text
+    assert "299" in page and 'name="accept"' in page and "disabled" in page
+    assert c.post("/checkout", data={"months": "1", "accept": "1"}).status_code == 503

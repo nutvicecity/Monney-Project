@@ -13,10 +13,11 @@ import time
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timedelta
 from pathlib import Path
+from urllib.parse import parse_qs
 
 import anthropic
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request, Response
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from PIL import Image
 from pydantic import BaseModel
 
@@ -280,6 +281,37 @@ def create_app(handler: BotHandler | None = None) -> FastAPI:
         log.info("Omise webhook %s -> %s", event.get("key"), result)
         return {"result": result}
 
+    # ---- web checkout: cart -> PromptPay QR on this site -> code to send to the LINE bot
+    web_orders: dict[str, list[float]] = {}   # checkouts started per IP, to stop charge spam
+
+    @app.get("/checkout", response_class=HTMLResponse)
+    async def checkout_page(h: BotHandler = Depends(get_handler)):
+        return HTMLResponse(site.checkout(h.s), headers={"Cache-Control": "no-store"})
+
+    @app.post("/checkout")
+    async def checkout_submit(request: Request, h: BotHandler = Depends(get_handler)):
+        form = {k: v[0] for k, v in parse_qs((await request.body()).decode("utf-8", "replace")).items()}
+        months = int(form["months"]) if form.get("months", "").isdigit() else 0
+        if not h.payments or not h.s.omise_enabled:
+            return HTMLResponse(site.checkout(h.s), status_code=503)
+        if not 1 <= months <= site.MAX_WEB_MONTHS:
+            return HTMLResponse(site.checkout(h.s, "กรุณาเลือกจำนวนรอบ"), status_code=400)
+        if form.get("accept") != "1":
+            return HTMLResponse(site.checkout(h.s, "กรุณายอมรับข้อกำหนดและนโยบายคืนเงินก่อนชำระเงิน"),
+                                status_code=400)
+        ip = (request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+              or (request.client.host if request.client else ""))
+        t = time.time()
+        recent = [x for x in web_orders.get(ip, []) if t - x < 3600]
+        if len(recent) >= 10:
+            return HTMLResponse(site.checkout(h.s, "สั่งซื้อหลายครั้งเกินไป กรุณาลองใหม่ภายหลัง"), status_code=429)
+        web_orders[ip] = [*recent, t]
+        token = await h.payments.web_checkout(months)
+        if token is None:
+            return HTMLResponse(site.checkout(h.s, "ระบบชำระเงินขัดข้องชั่วคราว กรุณาลองใหม่อีกสักครู่"),
+                                status_code=502)
+        return RedirectResponse(f"/pay/{token}", status_code=303)
+
     @app.get("/pay/{token}", response_class=HTMLResponse)
     async def pay_page(token: str, h: BotHandler = Depends(get_handler)):
         charge = h.db.get_charge(token=token) if h.payments else None
@@ -291,7 +323,8 @@ def create_app(handler: BotHandler | None = None) -> FastAPI:
             except OmiseError:
                 log.warning("Could not refresh charge %s", charge["charge_id"])
             charge = h.db.get_charge(token=token)
-        return _pay_html(charge)
+        code = h.db.web_code_for_charge(charge["charge_id"])
+        return HTMLResponse(site.pay(h.s, charge, code), headers={"Cache-Control": "no-store"})
 
     async def _qr_bytes(token: str, h: BotHandler) -> tuple[bytes, str]:
         charge = h.db.get_charge(token=token) if h.payments else None
@@ -325,30 +358,6 @@ def create_app(handler: BotHandler | None = None) -> FastAPI:
         return h.db.pending_slips()
 
     return app
-
-
-def _pay_html(charge: dict) -> str:
-    status = charge["status"]
-    if status == "successful":
-        body = "<h1>✅ ชำระเงินเรียบร้อย</h1><p>กลับไปที่ LINE แล้วใช้งานต่อได้เลยค่ะ</p>"
-        refresh = ""
-    elif status == "pending":
-        body = (
-            f"<h1>สแกนจ่าย {charge['amount_thb']} บาท</h1>"
-            f'<img src="{charge["token"]}/qr" alt="QR PromptPay">'
-            "<p>เปิดแอปธนาคาร เลือกสแกน QR แล้วจ่ายได้เลย<br>หน้านี้จะอัปเดตเองเมื่อจ่ายสำเร็จ</p>"
-            "<p class=small>บนมือถือ: กดค้างที่รูปเพื่อบันทึก แล้วเลือกรูปจากแอปธนาคาร</p>"
-        )
-        refresh = '<meta http-equiv="refresh" content="10">'
-    else:
-        body = "<h1>QR นี้หมดอายุแล้ว</h1><p>กลับไปที่ LINE แล้วพิมพ์ \"สมัคร\" เพื่อรับ QR ใหม่ค่ะ</p>"
-        refresh = ""
-    return f"""<!doctype html><html lang="th"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">{refresh}
-<base href="/pay/"><title>ชำระเงิน</title>
-<style>body{{font-family:sans-serif;max-width:420px;margin:40px auto;padding:0 16px;text-align:center;
-background:#fff;color:#222}}img{{width:100%;max-width:320px}}.small{{font-size:13px;color:#666}}</style>
-</head><body>{body}</body></html>"""
 
 
 def _to_png(content: bytes, media_type: str) -> bytes:

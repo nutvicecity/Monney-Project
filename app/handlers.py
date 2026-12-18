@@ -21,6 +21,8 @@ DAILY_LIMIT = {"trial": 10, "paid": 60}
 
 HELP_COMMANDS = {"ช่วยเหลือ", "help", "วิธีใช้", "เมนู"}
 STATUS_COMMANDS = {"สถานะ", "status"}
+# A code from an order paid on the website, e.g. "PAY7K3QX9M" (see Database.complete_web_charge).
+WEB_CODE_PATTERN = re.compile(r"(?<![A-Za-z0-9])(PAY[A-HJ-NP-Z2-9]{7})(?![A-Za-z0-9])", re.I)
 PAY_COMMANDS = {"สมัคร", "ชำระเงิน", "จ่ายเงิน", "ต่ออายุ", "pay"}
 MYID_COMMANDS = {"ไอดีฉัน", "myid"}
 INVITE_COMMANDS = {"ชวนเพื่อน", "แนะนำเพื่อน", "invite"}
@@ -147,6 +149,11 @@ class BotHandler:
                     {"type": "text", "text": growth.invite_text(code, self.s.line_bot_id)},
                     {"type": "text", "text": growth.share_text(code, self.s.line_bot_id, self.s.profile)},
                 ])
+                return
+            w = WEB_CODE_PATTERN.search(text)
+            if w and self.payments:
+                self.db.get_or_create_user(user_id, self.s.trial_days)
+                await self.line.send(user_id, reply_token, await self.payments.redeem(user_id, w.group(1)))
                 return
             m = growth.CODE_PATTERN.search(text)
             if m:
