@@ -261,7 +261,7 @@ def test_web_checkout_pays_on_site_then_code_activates_in_line(env):
     post_events(client, text_event(code))
     assert "บัญชีนี้ไปแล้ว" in replies(sent)[-1]
     post_events(client, text_event(code, user="U2"))
-    assert "ใช้ไปแล้ว" in replies(sent)[-1]
+    assert "บัญชี LINE อื่น" in replies(sent)[-1]
     post_events(client, text_event("PAYZZZZZZZ"))
     assert "ไม่พบ" in replies(sent)[-1]
 
