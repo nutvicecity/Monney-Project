@@ -31,7 +31,7 @@ from .line_api import LineClient, verify_signature
 from .marketing import BANGKOK, MarketingStudio
 from .omise import OmiseClient, OmiseError
 from .payments import PaymentService
-from . import partner_page, site
+from . import home, partner_page, site
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("bot")
@@ -177,8 +177,15 @@ def create_app(handler: BotHandler | None = None) -> FastAPI:
 
     # ---- public website (service info and policies, needed for payment-provider review)
     @app.get("/", response_class=HTMLResponse)
-    async def home(h: BotHandler = Depends(get_handler)):
+    async def front(request: Request, h: BotHandler = Depends(get_handler)):
+        # nutlab.in.th shows the Nutlab homepage; the bot's own domain keeps its product page.
+        if home.is_home_host(h.s, request.headers.get("host", "")):
+            return home.page(h.s)
         return site.landing(h.s)
+
+    @app.get("/caption", response_class=HTMLResponse)
+    async def caption_page(h: BotHandler = Depends(get_handler)):
+        return site.landing(h.s, path="/caption")
 
     @app.get("/terms", response_class=HTMLResponse)
     async def terms(h: BotHandler = Depends(get_handler)):

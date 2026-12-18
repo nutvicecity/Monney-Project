@@ -29,7 +29,8 @@
 5. ดูผ่านอย่างน้อย 2–3 วัน แล้วค่อยปิด Railway
 
 ## ใช้โดเมนของตัวเอง (nutlab.in.th)
-ชื่อโดเมนจริงอยู่ใน `deploy/domains.conf` ตอนนี้: แคปชั่นขายดี = `caption.nutlab.in.th` (และ `nutlab.in.th` จนกว่าเว็บหลักจะพร้อม), อสังหา = `baan.nutlab.in.th`
+ชื่อโดเมนจริงอยู่ใน `deploy/domains.conf` ตอนนี้: แคปชั่นขายดี = `caption.nutlab.in.th` และ `nutlab.in.th`, อสังหา = `baan.nutlab.in.th`
+`nutlab.in.th` เปิดมาเจอโฮมเพจ Nutlab (`app/home.py`) ส่วนหน้าแคปชั่นขายดีบนชื่อนี้อยู่ที่ `/caption` (`/checkout` `/refund` `/terms` `/privacy` ใช้ได้เหมือนเดิม) ชื่อที่เป็นโฮมเพจตั้งด้วย `HOME_HOSTS` (ค่าเริ่มต้น `nutlab.in.th www.nutlab.in.th`) ถ้าอยากให้ `nutlab.in.th` กลับไปเป็นหน้าแคปชั่นเหมือนเดิม ใส่ `HOME_HOSTS=none` ใน `BOTS_ENV_SELLER_EXTRA` แล้วรัน Deploy bots
 1. ตั้ง A record ที่ THNIC: `caption`, `baan` และ `@` ชี้ไปที่ IP เครื่อง (ค่าเดียวกับ secret `BOTS_HOST`)
 2. รัน **Deploy bots** ติ๊ก `send_env` (ติ๊ก `live` ด้วยถ้าบอทรันจริงบนเครื่องนี้อยู่แล้ว) ชื่อที่ DNS ยังไม่ชี้มาจะถูกข้ามพร้อมคำเตือน ชื่อ sslip.io เดิมยังใช้ได้ตลอด
 3. เปิด `https://caption.nutlab.in.th/health` แล้วย้าย Webhook: LINE `/callback` ของแต่ละบอท และ Omise `/webhooks/omise` ไปชื่อใหม่

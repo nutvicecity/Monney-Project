@@ -32,6 +32,8 @@ class Settings:
     owner_name: str = ""   # the person running the service, shown on the website (payment providers ask for it)
     admin_line_user_id: str = ""
     line_bot_id: str = "@543tmnev"
+    # Host names that show the Nutlab homepage at "/" (the caption page then lives at /caption). Seller bot only.
+    home_hosts: tuple[str, ...] = ("nutlab.in.th", "www.nutlab.in.th")
     marketing_daily: bool = True
     marketing_hour: int = 8  # Bangkok time
     reminders_daily: bool = True
@@ -101,6 +103,7 @@ def load_settings() -> Settings:
         admin_line_user_id=_env("ADMIN_LINE_USER_ID", ""),
         # The original bot's ID is only a safe default for that bot; other niches must set it.
         line_bot_id=_env("LINE_BOT_ID", "@543tmnev" if niche == "seller" else ""),
+        home_hosts=tuple(_env("HOME_HOSTS", "nutlab.in.th www.nutlab.in.th").lower().replace(",", " ").split()),
         marketing_daily=_flag("MARKETING_DAILY", True),
         marketing_hour=int(_env("MARKETING_HOUR", "8")),
         reminders_daily=_flag("REMINDERS_DAILY", True),

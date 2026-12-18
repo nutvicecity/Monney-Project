@@ -263,7 +263,9 @@ footer p { margin: 0; }
 """
 
 
-def _page(s: Settings, title: str, body: str) -> str:
+def _page(s: Settings, title: str, body: str, path: str = "/") -> str:
+    """`path` is where the product page lives: "/" on the bot's own domain, "/caption" when the
+    Nutlab homepage takes "/" (see app/home.py)."""
     n = s.profile
     r, g, b = n.primary
     rd, gd, bd = n.primary_dark
@@ -286,17 +288,17 @@ def _page(s: Settings, title: str, body: str) -> str:
 <body>
 <header class="bar"><div class="wrap"><nav>
   <a class="brand" href="/"><span class="led"></span>{escape(n.brand)}</a>
-  <span class="links"><a href="/#service">บริการ</a><a href="/checkout">สมัครสมาชิก</a><a href="/refund">การคืนเงิน</a></span>
+  <span class="links"><a href="{path}#service">บริการ</a><a href="/checkout">สมัครสมาชิก</a><a href="/refund">การคืนเงิน</a></span>
 </nav></div></header>
 {body}
 <footer><div class="wrap">
-  <div class="links"><a href="/">หน้าแรก</a><a href="/#service">รายละเอียดบริการ</a><a href="/checkout">สมัครสมาชิก</a><a href="/terms">ข้อกำหนดการใช้บริการ</a><a href="/privacy">นโยบายความเป็นส่วนตัว</a><a href="/refund">นโยบายยกเลิกและคืนเงิน</a></div>
+  <div class="links"><a href="/">หน้าแรก</a><a href="{path}#service">รายละเอียดบริการ</a><a href="/checkout">สมัครสมาชิก</a><a href="/terms">ข้อกำหนดการใช้บริการ</a><a href="/privacy">นโยบายความเป็นส่วนตัว</a><a href="/refund">นโยบายยกเลิกและคืนเงิน</a></div>
   <p>ให้บริการโดย {escape(_provider(s))}{' · ติดต่อ ' + contact if contact else ''}</p>
 </div></footer>
 </body></html>"""
 
 
-def landing(s: Settings) -> str:
+def landing(s: Settings, path: str = "/") -> str:
     n = s.profile
     line = _add_friend_url(s.line_bot_id)
     items = [_plain(d) for d in n.deliverables]
@@ -387,7 +389,7 @@ def landing(s: Settings) -> str:
   <div class="contact plate screws"><ul>{contact}</ul></div>
   <p class="note caution">เนื้อหาที่ได้จาก AI อาจมีข้อผิดพลาด กรุณาตรวจทานข้อเท็จจริง เช่น ราคา ขนาด และรายละเอียดสินค้าหรือทรัพย์ ก่อนนำไปเผยแพร่ทุกครั้ง</p>
 </section>"""
-    return _page(s, n.brand, body)
+    return _page(s, n.brand, body, path)
 
 
 def service_table(s: Settings) -> str:
