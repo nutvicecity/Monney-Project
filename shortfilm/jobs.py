@@ -1,7 +1,11 @@
 """คิวงานสร้างหนัง: เก็บใน SQLite, ทีละช็อต, ลองใหม่เมื่อพัง, ตัดต่อเมื่อครบ.
 
 สถานะหนัง: rendering -> stitching -> done | failed
-สถานะช็อต: queued -> running -> done | failed (ลองใหม่ได้ MAX_ATTEMPTS ครั้ง)
+สถานะช็อต: queued -> running -> done | failed (ลองใหม่ได้ MAX_ATTEMPTS ครั้งต่อขั้น)
+ขั้นของช็อต (stage): แพ็กที่มีโมเดลภาพ สร้างภาพก่อน (image) แล้ว
+  - ช็อตวิดีโอ: เอาภาพไปขยับเป็นคลิป (video)
+  - ช็อตภาพนิ่ง: ทำคลิปซูม/เลื่อนกล้องจากภาพบนเครื่องเรา ไม่เสียค่าโมเดลเพิ่ม
+แพ็กที่ไม่มีโมเดลภาพ สร้างวิดีโอจากข้อความเลย (video)
 ถ้าหนังพัง ให้คืนเครดิต/เงินลูกค้า (refund_due = 1) แล้วแจ้งทาง LINE.
 """
 
@@ -14,7 +18,7 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-from . import stitch
+from . import pricing, stitch
 
 log = logging.getLogger(__name__)
 MAX_ATTEMPTS = 3
@@ -23,11 +27,12 @@ COLORS = ["0x264653", "0x2a9d8f", "0xe9c46a", "0xf4a261", "0xe76f51", "0x6d597a"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS films (
-  id TEXT PRIMARY KEY, created REAL, status TEXT, aspect TEXT, provider TEXT,
+  id TEXT PRIMARY KEY, created REAL, status TEXT, aspect TEXT, provider TEXT, package TEXT,
   script TEXT, output TEXT, error TEXT, refund_due INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS shots (
-  film_id TEXT, no INTEGER, seconds INTEGER, prompt TEXT, status TEXT, request_id TEXT,
-  attempts INTEGER DEFAULT 0, video_url TEXT, path TEXT, error TEXT, PRIMARY KEY (film_id, no));
+  film_id TEXT, no INTEGER, seconds INTEGER, prompt TEXT, kind TEXT, stage TEXT, model TEXT,
+  status TEXT, request_id TEXT, attempts INTEGER DEFAULT 0, image_url TEXT, video_url TEXT,
+  path TEXT, error TEXT, PRIMARY KEY (film_id, no));
 """
 
 
@@ -47,13 +52,19 @@ class FilmStore:
 
     def create(self, script: dict, provider_name: str) -> str:
         film_id = uuid.uuid4().hex[:12]
+        key, pk = pricing.package(script.get("package"))
         with self._lock, self._db:
-            self._db.execute("INSERT INTO films (id, created, status, aspect, provider, script) VALUES (?,?,?,?,?,?)",
-                             (film_id, time.time(), "rendering", script.get("aspect", "9:16"), provider_name,
+            self._db.execute("INSERT INTO films (id, created, status, aspect, provider, package, script) "
+                             "VALUES (?,?,?,?,?,?,?)",
+                             (film_id, time.time(), "rendering", script.get("aspect", "9:16"), provider_name, key,
                               json.dumps(script, ensure_ascii=False)))
             for s in script["shots"]:
-                self._db.execute("INSERT INTO shots (film_id, no, seconds, prompt, status) VALUES (?,?,?,?,?)",
-                                 (film_id, s["no"], s["seconds"], s["visual_prompt_en"], "queued"))
+                kind = s.get("kind", "video") if pk["image_model"] else "video"
+                stage = "image" if pk["image_model"] else "video"
+                model = pk["image_model"] if stage == "image" else pk["video_model"]
+                self._db.execute("INSERT INTO shots (film_id, no, seconds, prompt, kind, stage, model, status) "
+                                 "VALUES (?,?,?,?,?,?,?,?)",
+                                 (film_id, s["no"], s["seconds"], s["visual_prompt_en"], kind, stage, model, "queued"))
         return film_id
 
     def get(self, film_id: str) -> dict | None:
@@ -61,10 +72,10 @@ class FilmStore:
             f = self._db.execute("SELECT * FROM films WHERE id=?", (film_id,)).fetchone()
             if not f:
                 return None
-            shots = self._db.execute("SELECT no, status, attempts, error FROM shots WHERE film_id=? ORDER BY no",
+            shots = self._db.execute("SELECT no, kind, stage, status, attempts, error FROM shots WHERE film_id=? ORDER BY no",
                                      (film_id,)).fetchall()
         done = sum(1 for s in shots if s["status"] == "done")
-        return {"id": f["id"], "status": f["status"], "error": f["error"], "refund_due": bool(f["refund_due"]),
+        return {"id": f["id"], "status": f["status"], "package": f["package"], "error": f["error"], "refund_due": bool(f["refund_due"]),
                 "has_output": bool(f["output"]), "progress": {"done": done, "total": len(shots)},
                 "shots": [dict(s) for s in shots]}
 
@@ -96,7 +107,8 @@ class FilmStore:
 
     def _submit(self, provider, s) -> None:
         try:
-            rid = provider.submit(s["prompt"], s["seconds"], s["aspect"])
+            rid = provider.submit({"kind": s["stage"], "model": s["model"], "prompt": s["prompt"],
+                                   "seconds": s["seconds"], "aspect": s["aspect"], "image_url": s["image_url"]})
         except Exception as e:  # noqa: BLE001 - เครือข่าย/โควตา/เครดิตหมด: ลองใหม่รอบหน้า
             log.warning("submit failed %s#%s: %s", s["film_id"], s["no"], e)
             self._retry_or_fail(s, f"ส่งงานไม่สำเร็จ: {type(e).__name__}")
@@ -104,26 +116,47 @@ class FilmStore:
         self._q("UPDATE shots SET status='running', request_id=?, attempts=attempts+1 WHERE film_id=? AND no=?",
                 (rid, s["film_id"], s["no"]))
 
+    def _aspect(self, film_id: str) -> str:
+        return self._q("SELECT aspect FROM films WHERE id=?", (film_id,))[0]["aspect"]
+
     def _poll(self, provider, s) -> None:
-        st = provider.status(s["request_id"])
+        st = provider.status(s["request_id"], s["model"])
         if st.state == "running":
             return
         if st.state == "failed":
             self._retry_or_fail(s, st.error)
             return
-        path = self.work / s["film_id"] / f"shot{s['no']:02}.mp4"
-        path.parent.mkdir(parents=True, exist_ok=True)
+        folder = self.work / s["film_id"]
+        folder.mkdir(parents=True, exist_ok=True)
+        color = COLORS[s["no"] % len(COLORS)]
         try:
-            if st.video_url:
-                urllib.request.urlretrieve(st.video_url, path)  # noqa: S310 - URL มาจาก API ผู้ให้บริการ
+            if s["stage"] == "image":
+                image = folder / f"shot{s['no']:02}.jpg"
+                if st.url:
+                    urllib.request.urlretrieve(st.url, image)  # noqa: S310 - URL มาจาก API ผู้ให้บริการ
+                else:
+                    stitch.run(stitch.placeholder_image_cmd(image, self._aspect(s["film_id"]), color))
+                if s["kind"] == "video":
+                    # ภาพพร้อมแล้ว ส่งต่อไปขยับเป็นวิดีโอในรอบถัดไป
+                    pk = pricing.package(self._q("SELECT package FROM films WHERE id=?",
+                                                 (s["film_id"],))[0]["package"])[1]
+                    self._q("UPDATE shots SET stage='video', model=?, status='queued', attempts=0, image_url=?, "
+                            "error=NULL WHERE film_id=? AND no=?", (pk["video_model"], st.url, s["film_id"], s["no"]))
+                    return
+                path = folder / f"shot{s['no']:02}.mp4"
+                stitch.run(stitch.still_clip_cmd(image, path, s["seconds"], self._aspect(s["film_id"]),
+                                                 stitch.move_for(s["no"])))
             else:
-                aspect = self._q("SELECT aspect FROM films WHERE id=?", (s["film_id"],))[0]["aspect"]
-                stitch.run(stitch.placeholder_cmd(path, s["seconds"], aspect, COLORS[s["no"] % len(COLORS)]))
+                path = folder / f"shot{s['no']:02}.mp4"
+                if st.url:
+                    urllib.request.urlretrieve(st.url, path)  # noqa: S310 - URL มาจาก API ผู้ให้บริการ
+                else:
+                    stitch.run(stitch.placeholder_cmd(path, s["seconds"], self._aspect(s["film_id"]), color))
         except Exception as e:  # noqa: BLE001
-            self._retry_or_fail(s, f"ดาวน์โหลดคลิปไม่สำเร็จ: {type(e).__name__}")
+            self._retry_or_fail(s, f"เตรียมไฟล์ไม่สำเร็จ: {type(e).__name__}")
             return
         self._q("UPDATE shots SET status='done', video_url=?, path=? WHERE film_id=? AND no=?",
-                (st.video_url, str(path), s["film_id"], s["no"]))
+                (st.url if s["stage"] == "video" else None, str(path), s["film_id"], s["no"]))
 
     def _retry_or_fail(self, s, error: str) -> None:
         attempts = s["attempts"] + (0 if s["status"] == "running" else 1)

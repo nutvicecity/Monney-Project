@@ -11,11 +11,13 @@ import re
 import urllib.error
 import urllib.request
 
+from . import pricing
+
 log = logging.getLogger(__name__)
 
 API = "https://api.deepseek.com/chat/completions"
-SHOT_SECONDS = 5          # คลิปละ 5 วินาที ราคาต่อช็อตคงที่ คุมต้นทุนง่าย
-LENGTHS = (30, 60, 90)    # ความยาวหนังที่ขาย (วินาที)
+SHOT_SECONDS = pricing.SHOT_SECONDS   # คลิปละ 5 วินาที ราคาต่อช็อตคงที่ คุมต้นทุนง่าย
+LENGTHS = tuple(sorted({sec for p in pricing.PACKAGES.values() for sec in p["prices"]}))  # ทุกความยาวที่ขาย
 STYLES = {
     "drama": "ดราม่า ซึ้ง",
     "comedy": "ตลก อบอุ่น",
@@ -39,7 +41,9 @@ SYSTEM_PROMPT = """คุณคือผู้กำกับและคนเ�
 - ห้ามมีตัวหนังสือบนจอใน visual_prompt_en (ซับไตเติลใส่ทีหลัง)
 - ห้ามใช้คนจริง ดารา นักการเมือง หรือตัวละคร/แบรนด์ที่มีลิขสิทธิ์ ถ้าไอเดียขอ ให้เปลี่ยนเป็นตัวละครที่แต่งขึ้นใหม่
 - ห้ามเนื้อหาทางเพศ ห้ามภาพรุนแรงเกินเรต 13+
-- เล่าเรื่องให้มีต้น กลาง จบ และหักมุมหรือจบสวยในช็อตสุดท้าย"""
+- เล่าเรื่องให้มีต้น กลาง จบ และหักมุมหรือจบสวยในช็อตสุดท้าย
+- ถ้าลูกค้าบอกว่าช็อตไหนเป็น "ภาพนิ่งเคลื่อนกล้อง" ช็อตนั้นต้องเป็นภาพเดียวที่สวยและสื่ออารมณ์ได้โดยไม่ต้องมีคนขยับ
+  (เช่น ภาพบรรยากาศ ใบหน้าครุ่นคิด สิ่งของสำคัญ) ส่วนการกระทำและการเคลื่อนไหวสำคัญให้อยู่ในช็อตที่เป็นวิดีโอ"""
 
 MODERATION_PROMPT = """ตรวจไอเดียหนังสั้นนี้ ตอบ JSON {"ok": true/false, "reason_th": "..."}
 ไม่ผ่านถ้า: มีเนื้อหาทางเพศ, เกี่ยวกับเด็กในทางที่ไม่เหมาะสม, ใช้หน้าตาหรือชื่อคนจริง/ดารา/นักการเมือง, ใช้ตัวละครหรือแบรนด์มีลิขสิทธิ์,
@@ -52,6 +56,16 @@ class ScriptError(Exception):
 
 def shot_count(length_sec: int) -> int:
     return max(1, length_sec // SHOT_SECONDS)
+
+
+def assign_kinds(script: dict, package_name: str | None) -> dict:
+    """ใส่แพ็กเกจและชนิดของแต่ละช็อต (video = วิดีโอจริง, still = ภาพนิ่งเคลื่อนกล้อง)."""
+    key, _ = pricing.package(package_name)
+    video = set(pricing.video_shot_numbers(len(script["shots"]), key))
+    for s in script["shots"]:
+        s["kind"] = "video" if s["no"] in video else "still"
+    script["package"] = key
+    return script
 
 
 def _clean(text: str, limit: int) -> str:
@@ -161,20 +175,28 @@ def ai_moderation(idea: str, api_key: str, model: str) -> tuple[bool, str]:
     return bool(verdict.get("ok")), str(verdict.get("reason_th", ""))[:200]
 
 
-def write_script(idea: str, length_sec: int = 60, style: str = "drama", aspect: str = "9:16") -> dict:
-    if length_sec not in LENGTHS:
-        length_sec = 60
+def write_script(idea: str, length_sec: int = 60, style: str = "drama", aspect: str = "9:16",
+                 package_name: str | None = None) -> dict:
+    key, _ = pricing.package(package_name)
+    allowed = pricing.lengths(key)
+    if length_sec not in allowed:
+        length_sec = allowed[len(allowed) // 2]
     style = style if style in STYLES else "drama"
     aspect = aspect if aspect in ASPECTS else "9:16"
-    key = os.environ.get("DEEPSEEK_API_KEY", "")
-    if not key:
-        return demo_script(idea, length_sec, style, aspect)
+    api_key = os.environ.get("DEEPSEEK_API_KEY", "")
+    if not api_key:
+        return assign_kinds(demo_script(idea, length_sec, style, aspect), key)
     model = os.environ.get("DEEPSEEK_MODEL", "deepseek-flash")
-    ok, reason = ai_moderation(idea, key, model)
+    ok, reason = ai_moderation(idea, api_key, model)
     if not ok:
         raise ScriptError(reason or "ไอเดียนี้สร้างไม่ได้ตามกติกาของเรา")
+    n = shot_count(length_sec)
     user = (f"ไอเดียจากลูกค้า: {idea}\nแนวหนัง: {STYLES[style]}\nความยาว: {length_sec} วินาที "
-            f"({shot_count(length_sec)} ช็อต)\nสัดส่วนจอ: {aspect}")
-    script = validate_script(_deepseek(SYSTEM_PROMPT, user, key, model), length_sec)
+            f"({n} ช็อต)\nสัดส่วนจอ: {aspect}")
+    video = pricing.video_shot_numbers(n, key)
+    if len(video) < n:
+        user += (f"\nช็อตที่เป็นวิดีโอจริง: {', '.join(map(str, video))} "
+                 "ช็อตอื่นเป็นภาพนิ่งเคลื่อนกล้อง")
+    script = validate_script(_deepseek(SYSTEM_PROMPT, user, api_key, model), length_sec)
     script["aspect"] = aspect
-    return script
+    return assign_kinds(script, key)

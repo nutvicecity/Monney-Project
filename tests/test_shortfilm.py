@@ -54,6 +54,14 @@ class ScriptTest(unittest.TestCase):
         self.assertTrue(s["demo"])
         self.assertEqual(len(s["shots"]), 6)
         self.assertEqual(s["aspect"], "16:9")
+        self.assertEqual(s["package"], pricing.DEFAULT_PACKAGE)
+
+    def test_economy_marks_still_shots(self):
+        with mock.patch.dict(os.environ, {"DEEPSEEK_API_KEY": ""}):
+            s = script_writer.write_script("แมวหลงทาง", 15, "comedy", "9:16", "economy")
+            bad_len = script_writer.write_script("แมวหลงทาง", 90, "comedy", "9:16", "economy")
+        self.assertEqual([x["kind"] for x in s["shots"]], ["video", "still", "still"])
+        self.assertIn(bad_len["length_sec"], pricing.lengths("economy"))
 
     def test_rejects_bad_ai_output(self):
         with self.assertRaises(script_writer.ScriptError):
@@ -64,28 +72,62 @@ class ScriptTest(unittest.TestCase):
     def test_deepseek_path(self):
         replies = [{"ok": True, "reason_th": ""}, SAMPLE["script"]]
 
+        sent = []
+
         def fake_urlopen(req, timeout):
             body = json.loads(req.data)
+            sent.append(body["messages"][1]["content"])
             self.assertEqual(body["response_format"], {"type": "json_object"})
             content = json.dumps(replies.pop(0), ensure_ascii=False)
             return io.BytesIO(json.dumps({"choices": [{"message": {"content": content}}]}).encode())
 
         with mock.patch.dict(os.environ, {"DEEPSEEK_API_KEY": "test"}), \
                 mock.patch("shortfilm.script_writer.urllib.request.urlopen", fake_urlopen):
-            s = script_writer.write_script(SAMPLE["idea"], 60, "comedy", "9:16")
+            s = script_writer.write_script(SAMPLE["idea"], 60, "comedy", "9:16", "economy")
         self.assertFalse(s["demo"])
         self.assertEqual(s["title"], "ส้มฉุน กลับบ้าน")
+        self.assertIn("ช็อตที่เป็นวิดีโอจริง: 1, 5, 8, 12", sent[1])
+        self.assertEqual(sum(x["kind"] == "still" for x in s["shots"]), 8)
 
 
 class PricingTest(unittest.TestCase):
-    def test_every_length_makes_money(self):
-        for length in script_writer.LENGTHS:
-            e = pricing.estimate(length)
+    def test_every_package_makes_money(self):
+        for e in pricing.price_table():
             self.assertGreater(e["profit_thb"], 0, e)
-        self.assertTrue(200 < pricing.estimate(60)["cost_thb"] < 280)
+            self.assertGreaterEqual(e["margin_pct"], 50, e)
+        self.assertTrue(200 < pricing.estimate(60, "premium")["cost_thb"] < 280)
+
+    def test_economy_is_mostly_stills_and_cheap(self):
+        e = pricing.estimate(30, "economy")
+        self.assertEqual((e["video_shots"], e["still_shots"]), (2, 4))
+        self.assertLess(e["cost_thb"], 40)
+        self.assertLess(e["price_thb"], pricing.estimate(30, "standard")["price_thb"])
+        self.assertEqual(pricing.video_shot_numbers(12, "economy"), [1, 5, 8, 12])
+        self.assertEqual(pricing.video_shot_numbers(3, "economy"), [1])
+        self.assertEqual(pricing.video_shot_numbers(6, "premium"), [1, 2, 3, 4, 5, 6])
+
+    def test_static_prices_match(self):
+        from shortfilm import build_prices
+        with mock.patch.dict(os.environ, {"THB_PER_USD": "35"}):
+            fresh = build_prices.build()
+        saved = json.loads(build_prices.OUT.read_text("utf-8"))
+        self.assertEqual(saved, fresh, "ราคาเปลี่ยนแล้ว รัน python -m shortfilm.build_prices")
 
 
 class StitchTest(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("ffmpeg"), "ต้องมี ffmpeg")
+    def test_still_clip_moves(self):
+        d = Path(tempfile.mkdtemp())
+        try:
+            img = d / "a.jpg"
+            stitch.run(stitch.placeholder_image_cmd(img, "9:16", "0x264653"))
+            for move in stitch.MOVES:
+                out = d / f"{move}.mp4"
+                stitch.run(stitch.still_clip_cmd(img, out, 2, "9:16", move))
+                self.assertGreater(out.stat().st_size, 1000)
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
     def test_srt_timing(self):
         srt = stitch.build_srt([{"seconds": 5, "narration_th": "สวัสดี"}, {"seconds": 5, "narration_th": ""},
                                 {"seconds": 5, "narration_th": "ลาก่อน"}])
@@ -94,7 +136,7 @@ class StitchTest(unittest.TestCase):
 
 
 class FalProviderTest(unittest.TestCase):
-    def test_submit_and_status_urls(self):
+    def _run(self, provider, job, result):
         calls = []
 
         def fake_urlopen(req, timeout):
@@ -103,20 +145,50 @@ class FalProviderTest(unittest.TestCase):
                 return io.BytesIO(b'{"request_id": "abc"}')
             if req.full_url.endswith("/status"):
                 return io.BytesIO(b'{"status": "COMPLETED"}')
-            return io.BytesIO(b'{"video": {"url": "https://example.com/v.mp4"}}')
+            return io.BytesIO(json.dumps(result).encode())
 
-        p = video.FalProvider("k", "kling3-std")
         with mock.patch("shortfilm.video.urllib.request.urlopen", fake_urlopen):
-            rid = p.submit("a cat", 5, "9:16")
-            st = p.status(rid)
+            rid = provider.submit(job)
+            st = provider.status(rid, job["model"])
+        return rid, st, calls
+
+    def test_kling_text_to_video(self):
+        job = {"kind": "video", "model": "kling3-std", "prompt": "a cat", "seconds": 5, "aspect": "9:16",
+               "image_url": None}
+        rid, st, calls = self._run(video.FalProvider("k"), job, {"video": {"url": "https://example.com/v.mp4"}})
         self.assertEqual(rid, "abc")
         self.assertEqual(calls[0][1], "https://queue.fal.run/fal-ai/kling-video/v3/standard/text-to-video")
         self.assertEqual(calls[0][2]["duration"], "5")
         self.assertFalse(calls[0][2]["generate_audio"])
         self.assertEqual(calls[0][3]["Authorization"], "Key k")
         self.assertEqual(calls[1][1], "https://queue.fal.run/fal-ai/kling-video/requests/abc/status")
-        self.assertEqual(st.state, "done")
-        self.assertEqual(st.video_url, "https://example.com/v.mp4")
+        self.assertEqual((st.state, st.url), ("done", "https://example.com/v.mp4"))
+
+    def test_economy_image_then_motion(self):
+        p = video.FalProvider("k")
+        img_job = {"kind": "image", "model": "flux-2", "prompt": "a cat", "seconds": 5, "aspect": "9:16",
+                   "image_url": None}
+        _, st, calls = self._run(p, img_job, {"images": [{"url": "https://example.com/a.jpg"}],
+                                              "has_nsfw_concepts": [False]})
+        self.assertEqual(calls[0][1], "https://queue.fal.run/fal-ai/flux-2")
+        self.assertEqual(calls[0][2]["image_size"], {"width": 720, "height": 1280})
+        self.assertEqual(calls[1][1], "https://queue.fal.run/fal-ai/flux-2/requests/abc/status")
+        self.assertEqual(st.url, "https://example.com/a.jpg")
+        vid_job = {**img_job, "kind": "video", "model": "h3-turbo-i2v", "image_url": st.url}
+        _, st2, calls2 = self._run(p, vid_job, {"video": {"url": "https://example.com/v.mp4"}})
+        self.assertEqual(calls2[0][1], "https://queue.fal.run/minimax/h3-max-turbo/image-to-video")
+        self.assertEqual(calls2[0][2]["image_url"], "https://example.com/a.jpg")
+        self.assertEqual(calls2[0][2]["resolution"], "768P")
+        self.assertNotIn("aspect_ratio", calls2[0][2])
+        self.assertEqual(calls2[1][1], "https://queue.fal.run/minimax/h3-max-turbo/requests/abc/status")
+        self.assertEqual(st2.state, "done")
+        with self.assertRaises(ValueError):
+            p.payload({**vid_job, "image_url": None})
+
+    def test_flagged_image_fails(self):
+        job = {"kind": "image", "model": "flux-2", "prompt": "x", "seconds": 5, "aspect": "16:9", "image_url": None}
+        _, st, _ = self._run(video.FalProvider("k"), job, {"images": [{"url": "u"}], "has_nsfw_concepts": [True]})
+        self.assertEqual(st.state, "failed")
 
     def test_needs_key(self):
         with self.assertRaises(ValueError):
@@ -171,6 +243,24 @@ class AppTest(unittest.TestCase):
                 break
         film = app.store.get(f["film_id"])
         self.assertEqual(film["status"], "done", film)
+        self.assertTrue(app.store.output_path(f["film_id"]).stat().st_size > 1000)
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "ต้องมี ffmpeg")
+    def test_stub_economy_film_end_to_end(self):
+        app = self.app = App(self.dir, video.StubProvider())
+        code, d = app.make_script({"idea": "แมวหลงทาง", "length_sec": 30, "package": "economy"}, "1.1.1.1")
+        self.assertEqual(code, 200)
+        self.assertEqual(d["estimate"]["package"], "economy")
+        _, f = app.make_film({"script_id": d["script_id"]})
+        for _ in range(10):
+            app.store.step(app.provider)
+            if app.store.get(f["film_id"])["status"] in ("done", "failed"):
+                break
+        film = app.store.get(f["film_id"])
+        self.assertEqual(film["status"], "done", film)
+        self.assertEqual([s["kind"] for s in film["shots"]], ["video", "still", "still", "still", "still", "video"])
+        self.assertEqual({s["stage"] for s in film["shots"] if s["kind"] == "video"}, {"video"})
+        self.assertEqual({s["stage"] for s in film["shots"] if s["kind"] == "still"}, {"image"})
         self.assertTrue(app.store.output_path(f["film_id"]).stat().st_size > 1000)
 
     def test_failed_shots_mark_refund(self):

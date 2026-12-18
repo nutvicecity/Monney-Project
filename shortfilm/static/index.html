@@ -62,6 +62,17 @@ button{font:600 17px Kanit,sans-serif;min-height:48px;border-radius:10px;border:
 .shot .cam{font-size:13px;color:#bbb}
 .shot details{font-size:13px;color:#ccc;margin-top:6px}
 .shot summary{cursor:pointer;min-height:28px}
+.pkgs{border:0;padding:0;margin:0;display:grid;gap:8px}
+.pkgs legend{font-weight:600;padding:0;margin-bottom:6px}
+.pkg{display:grid;grid-template-columns:auto 1fr auto;gap:2px 10px;align-items:center;background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:10px 12px;cursor:pointer;font-weight:400}
+.pkg:has(input:checked){border-color:var(--red);box-shadow:inset 4px 0 0 var(--red)}
+.pkg input{grid-row:span 2;width:20px;height:20px;accent-color:var(--red);margin:0}
+.pkg b{font:600 17px Kanit,sans-serif}
+.pkg .from{font:600 15px Kanit,sans-serif;color:var(--red);white-space:nowrap}
+.pkg small{grid-column:2/4;font-size:13px;color:var(--mute);line-height:1.4}
+.pkg:focus-within{outline:3px solid var(--hi);outline-offset:1px}
+.kind{font-size:12px;font-weight:600;padding:1px 8px;border-radius:99px;background:#3a3a3a;color:#eee;white-space:nowrap}
+.kind.v{background:var(--red);color:#fff}
 .status{margin-top:16px}
 .bar{height:10px;background:var(--line);border-radius:99px;overflow:hidden}
 .bar i{display:block;height:100%;background:var(--red);width:0}
@@ -75,7 +86,7 @@ footer{border-top:4px solid var(--ink);padding:18px 16px 40px;font-size:14px;col
  <div class="wrap">
   <div class="brand"><span>Nut Lab · ต้นแบบบริการหนังสั้น AI</span><a href="plan.html">แผนระบบและต้นทุน</a></div>
   <h1>เล่าไอเดียมา เดี๋ยว AI เขียนบทหนังสั้นให้</h1>
-  <p>พิมพ์เรื่องที่อยากได้เป็นภาษาไทย ระบบจะแตกเป็นบทและช็อตละ 5 วินาที พร้อมคำบรรยาย แล้วจึงสร้างวิดีโอจริงหลังชำระเงิน</p>
+  <p>พิมพ์เรื่องที่อยากได้เป็นภาษาไทย เลือกแพ็กเกจ ระบบจะแตกเป็นบทและช็อตละ 5 วินาที พร้อมคำบรรยาย แล้วจึงสร้างวิดีโอจริงหลังชำระเงิน</p>
   <ol class="steps"><li>1 เขียนไอเดีย</li><li>2 ได้บทฟรี</li><li>3 ชำระเงิน</li><li>4 AI สร้างคลิปทีละช็อต</li><li>5 ตัดต่อ ใส่เสียงพากย์และซับ</li><li>6 ส่งไฟล์ทาง LINE</li></ol>
  </div>
 </header>
@@ -85,8 +96,9 @@ footer{border-top:4px solid var(--ink);padding:18px 16px 40px;font-size:14px;col
   <label>ไอเดียหนังของคุณ
    <textarea id="idea" maxlength="1500" placeholder="เช่น หนุ่มขับรถส่งของตกหลุมรักสาวร้านกาแฟที่เขาส่งของให้ทุกเช้า"></textarea>
   </label>
+  <fieldset class="pkgs" id="pkgs"><legend>แพ็กเกจ</legend></fieldset>
   <div class="row">
-   <label>ความยาว<select id="len"><option value="30">30 วินาที</option><option value="60" selected>1 นาที</option><option value="90">1 นาทีครึ่ง</option></select></label>
+   <label>ความยาว<select id="len"><option value="60" selected>1 นาที</option></select></label>
    <label>แนว<select id="style"><option value="drama">ดราม่า</option><option value="comedy">ตลก</option><option value="romance">โรแมนติก</option><option value="horror">ลึกลับ</option><option value="product">โฆษณาสินค้า</option><option value="mv">MV</option></select></label>
    <label>จอ<select id="aspect"><option value="9:16">แนวตั้ง</option><option value="16:9">แนวนอน</option></select></label>
   </div>
@@ -110,15 +122,34 @@ footer{border-top:4px solid var(--ink);padding:18px 16px 40px;font-size:14px;col
 {
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const PRICE = {30: 299, 60: 549, 90: 799};
-const C = {usd: 0.084, retry: 1.3, fixed: 0.10, fx: 35, card: 0.03, pay: 0.02};
-let RULES = [], API = false, SAMPLE = null, current = null;
-
-const est = len => {
-  const cost = (len * C.usd * C.retry + C.fixed) * C.fx * (1 + C.card);
-  const price = PRICE[len] || Math.round(cost * 2.2);
-  const net = price * (1 - C.pay);
-  return {cost_thb: Math.round(cost), price_thb: price, profit_thb: Math.round(net - cost), margin_pct: Math.round((net - cost) / price * 100), model_label: 'Kling 3.0 Standard ผ่าน fal'};
+let RULES = [], API = false, SAMPLE = null, current = null, PRICES = null;
+const LEN_NAME = {15: '15 วินาที', 30: '30 วินาที', 60: '1 นาที', 90: '1 นาทีครึ่ง'};
+const pkg = () => document.querySelector('input[name=pkg]:checked')?.value || PRICES?.default || 'premium';
+const est = (len, p = pkg()) => PRICES?.packages[p]?.lengths[String(len)];
+const withKinds = (script, p = pkg()) => {
+  const e = est(script.length_sec, p), v = new Set(e ? e.video_shot_numbers : script.shots.map(s => s.no));
+  return {...script, package: p, shots: script.shots.map(s => ({...s, kind: v.has(s.no) ? 'video' : 'still'}))};
+};
+const fillLengths = () => {
+  const p = PRICES.packages[pkg()], keep = $('len').value;
+  $('len').innerHTML = Object.keys(p.lengths).map(l => `<option value="${l}">${LEN_NAME[l] || l + ' วินาที'}</option>`).join('');
+  $('len').value = p.lengths[keep] ? keep : Object.keys(p.lengths)[Math.floor(Object.keys(p.lengths).length / 2)];
+};
+const fillPackages = () => {
+  $('pkgs').insertAdjacentHTML('beforeend', Object.entries(PRICES.packages).map(([k, p]) => {
+    const first = Object.values(p.lengths)[0];
+    return `<label class="pkg"><input type="radio" name="pkg" value="${k}"${k === PRICES.default ? ' checked' : ''}><b>${esc(p.label)}</b><span class="from">เริ่ม ${first.price_thb} บ.</span><small>${esc(p.desc)}</small></label>`;
+  }).join(''));
+  fillLengths();
+  $('pkgs').addEventListener('change', () => {
+    fillLengths();
+    // บทเดิมยังใช้ได้ถ้าความยาวเท่ากัน แค่เปลี่ยนว่าช็อตไหนเป็นวิดีโอ
+    if (current && !current.script_id && est(current.length_sec)) render(withKinds(current), est(current.length_sec));
+    else if (current?.script_id && current.package !== pkg()) {
+      $('film').disabled = true;
+      $('filmnote').textContent = 'เปลี่ยนแพ็กเกจแล้ว กดเขียนบทอีกครั้งเพื่อคิดราคาใหม่';
+    }
+  });
 };
 const norm = t => t.normalize('NFC').toLowerCase().replace(/[\s.\-_*·•|/\\]+/g, '');
 const check = text => {
@@ -158,7 +189,7 @@ const render = (script, e) => {
     <p class="logline">${esc(script.logline)}</p>
     <ul class="cast">${(script.characters || []).map(c => `<li>${esc(c.name)}</li>`).join('')}<li>เพลง: ${esc(script.music)}</li></ul>
     <ol class="shots">${script.shots.map(s => { const a = t; t += s.seconds; return `
-      <li class="shot"><div class="top"><span class="num">${s.no}</span><span class="t">${tc(a)} ถึง ${tc(t)}</span></div>
+      <li class="shot"><div class="top"><span class="num">${s.no}</span><span class="kind${s.kind === 'still' ? '' : ' v'}">${s.kind === 'still' ? 'ภาพนิ่ง เลื่อนกล้อง' : 'วิดีโอ'}</span><span class="t">${tc(a)} ถึง ${tc(t)}</span></div>
       <p>${esc(s.scene_th)}</p>
       ${s.narration_th ? `<p class="say">“${esc(s.narration_th)}”</p>` : ''}
       <p class="cam">กล้อง: ${esc(s.camera)}${s.sound ? ` · เสียง: ${esc(s.sound)}` : ''}</p>
@@ -168,7 +199,8 @@ const render = (script, e) => {
   $('price').textContent = `${e.price_thb} บ.`;
   $('cost').textContent = `${e.cost_thb} บ.`;
   $('profit').textContent = `${e.profit_thb} บ.`;
-  $('moneynote').textContent = `ต้นทุนคิดจาก ${e.model_label} ช็อตละ 5 วินาที เผื่อสร้างใหม่ 30% รวมค่าเขียนบท เสียงพากย์ และค่าธรรมเนียม กำไร ${e.margin_pct}% ของราคาขาย`;
+  const mix = e.still_shots ? `วิดีโอ ${e.video_shots} ช็อต ภาพนิ่ง ${e.still_shots} ช็อต` : `วิดีโอทั้ง ${e.video_shots} ช็อต`;
+  $('moneynote').textContent = `แพ็กเกจ${e.package_label}: ${mix} ต้นทุนคิดจาก ${e.model_label} เผื่อสร้างใหม่ 30% รวมค่าเขียนบท เสียงพากย์ และค่าธรรมเนียม กำไร ${e.margin_pct}% ของราคาขาย`;
   $('film').disabled = !(API && current.script_id);
   $('filmnote').textContent = API ? (current.script_id ? 'เวอร์ชันทดสอบ: ยังไม่เก็บเงิน และถ้ายังไม่ตั้งค่าโมเดลจริง จะได้คลิปสีพื้นแทนภาพ' : '')
                                   : 'หน้านี้เป็นตัวอย่าง ยังไม่ต่อระบบสร้างวิดีโอจริง';
@@ -185,15 +217,15 @@ $('f').addEventListener('submit', async ev => {
   $('go').disabled = true; $('go').textContent = 'กำลังเขียนบท…';
   try {
     if (API) {
-      const r = await fetch('api/script', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({idea, length_sec: len, style, aspect})});
+      const r = await fetch('api/script', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({idea, length_sec: len, style, aspect, package: pkg()})});
       const d = await r.json();
       if (!d.ok) { showErr(d.reasons || ['เขียนบทไม่สำเร็จ']); return; }
       d.script.script_id = d.script_id;
       render(d.script, d.estimate);
     } else if (SAMPLE && idea.trim() === SAMPLE.idea && len === SAMPLE.length_sec) {
-      render(SAMPLE.script, est(len));
+      render(withKinds(SAMPLE.script), est(len));
     } else {
-      render(demo(idea.trim(), len, style, aspect), est(len));
+      render(withKinds(demo(idea.trim(), len, style, aspect)), est(len));
     }
     $('board').scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start'});
   } catch { showErr(['ต่อระบบไม่ได้ ลองใหม่อีกครั้งนะคะ']); }
@@ -221,11 +253,12 @@ $('film').addEventListener('click', async () => {
   try { RULES = (await (await fetch('moderation_rules.json')).json()).categories; } catch {}
   try { const r = await fetch('api/health'); API = r.ok && (await r.json()).ok === true; } catch { API = false; }
   try { SAMPLE = await (await fetch('sample_script.json')).json(); } catch {}
+  try { PRICES = await (await fetch('prices.json')).json(); fillPackages(); } catch { showErr(['โหลดราคาไม่สำเร็จ ลองรีเฟรชหน้า']); }
   $('mode').textContent = API ? 'เชื่อมระบบแล้ว' : 'หน้าตัวอย่าง (ยังไม่ต่อ AI)';
   if (SAMPLE && !$('idea').value) {
     $('idea').value = SAMPLE.idea; $('len').value = String(SAMPLE.length_sec);
     $('style').value = SAMPLE.style; $('aspect').value = SAMPLE.aspect;
-    render(SAMPLE.script, est(SAMPLE.length_sec));
+    render(withKinds(SAMPLE.script), est(SAMPLE.length_sec));
     $('board').insertAdjacentHTML('afterbegin', '<p class="mode">ตัวอย่างบทที่ AI ควรเขียนได้ ลองแก้ไอเดียแล้วกดเขียนบท</p>');
   }
 })();

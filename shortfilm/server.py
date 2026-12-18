@@ -2,7 +2,7 @@
 
 ตัวแปรที่ใช้ (ไม่มีก็รันได้ จะเป็นโหมดทดลอง):
   DEEPSEEK_API_KEY / DEEPSEEK_MODEL  เขียนบทด้วย AI จริง
-  VIDEO_PROVIDER=stub|fal, FAL_KEY, VIDEO_MODEL=kling3-std  สร้างวิดีโอ
+  VIDEO_PROVIDER=stub|fal, FAL_KEY  สร้างภาพและวิดีโอ (โมเดลตามแพ็กเกจใน pricing.py)
   ALLOW_PAID_VIDEO=1  ต้องตั้งเองถึงจะยอมเรียกโมเดลที่เสียเงิน (กันกดพลาด)
   SHORTFILM_DATA=./shortfilm-data  ที่เก็บฐานข้อมูลและไฟล์หนัง
 """
@@ -62,7 +62,7 @@ class App:
             length = 60
         try:
             script = script_writer.write_script(idea, length, str(body.get("style", "drama")),
-                                                str(body.get("aspect", "9:16")))
+                                                str(body.get("aspect", "9:16")), str(body.get("package", "")))
         except script_writer.ScriptError as e:
             return 400, {"ok": False, "reasons": [str(e)]}
         # ตรวจซ้ำทุกช็อตที่ AI เขียน เผื่อ AI ใส่สิ่งต้องห้ามเอง
@@ -75,8 +75,7 @@ class App:
             self.scripts[script_id] = script
             while len(self.scripts) > SCRIPTS_KEEP:
                 self.scripts.pop(next(iter(self.scripts)))
-        model = getattr(self.provider, "model", "kling3-std")
-        est = pricing.estimate(script["length_sec"], "kling3-std" if model == "stub" else model)
+        est = pricing.estimate(script["length_sec"], script["package"])
         return 200, {"ok": True, "script_id": script_id, "script": script, "estimate": est}
 
     def make_film(self, body: dict) -> tuple[int, dict]:
@@ -126,7 +125,7 @@ def handler_for(app: App):
             path = self.path.split("?")[0]
             if path in ("/", "/index.html"):
                 return self._file(STATIC / "index.html", "text/html; charset=utf-8")
-            if path in ("/moderation_rules.json", "/sample_script.json"):
+            if path in ("/moderation_rules.json", "/sample_script.json", "/prices.json"):
                 return self._file(STATIC / path[1:], "application/json")
             if path == "/plan.html":
                 return self._file(STATIC / "plan.html", "text/html; charset=utf-8")

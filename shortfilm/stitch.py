@@ -35,6 +35,38 @@ def placeholder_cmd(path: Path, seconds: int, aspect: str, color: str) -> list[s
             "-c:v", "libx264", "-pix_fmt", "yuv420p", str(path)]
 
 
+def placeholder_image_cmd(path: Path, aspect: str, color: str) -> list[str]:
+    """ภาพสีพื้นแทนภาพจริงตอนทดสอบ (ใส่กรอบให้เห็นการเคลื่อนกล้อง)."""
+    w, h = SIZES[aspect]
+    return ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", f"color=c={color}:s={w}x{h}",
+            "-vf", f"drawbox=x={w // 4}:y={h // 4}:w={w // 2}:h={h // 2}:color=white@0.6:t=12",
+            "-frames:v", "1", str(path)]
+
+
+# การเคลื่อนกล้องของช็อตภาพนิ่ง สลับกันไปตามเลขช็อต (zoompan ของ ffmpeg)
+MOVES = {
+    "zoom_in": ("min(1+0.15*on/{d},1.15)", "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)"),
+    "pan_right": ("1.12", "(iw-iw/zoom)*on/{d}", "ih/2-(ih/zoom/2)"),
+    "zoom_out": ("1.15-0.15*on/{d}", "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)"),
+    "pan_left": ("1.12", "(iw-iw/zoom)*(1-on/{d})", "ih/2-(ih/zoom/2)"),
+}
+
+
+def move_for(shot_no: int) -> str:
+    return list(MOVES)[(shot_no - 1) % len(MOVES)]
+
+
+def still_clip_cmd(image: Path, out: Path, seconds: int, aspect: str, move: str = "zoom_in") -> list[str]:
+    """ทำภาพนิ่งเป็นคลิปที่ซูมหรือเลื่อนกล้องช้า ๆ (Ken Burns). ขยายภาพก่อนเพื่อไม่ให้ภาพสั่น."""
+    w, h = SIZES[aspect]
+    frames = seconds * FPS
+    z, x, y = (part.format(d=frames - 1) for part in MOVES.get(move, MOVES["zoom_in"]))
+    vf = (f"scale={w * 2}:{h * 2}:force_original_aspect_ratio=increase,crop={w * 2}:{h * 2},"
+          f"zoompan=z='{z}':x='{x}':y='{y}':d={frames}:s={w}x{h}:fps={FPS},setsar=1")
+    return ["ffmpeg", "-y", "-loglevel", "error", "-i", str(image), "-vf", vf, "-frames:v", str(frames),
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", str(out)]
+
+
 def stitch_cmd(clips: list[Path], out: Path, aspect: str, srt: Path | None = None,
                music: Path | None = None, font: str = "Loma") -> list[str]:
     w, h = SIZES[aspect]
