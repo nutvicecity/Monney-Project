@@ -72,3 +72,30 @@ def test_site_shows_niche_texts_without_chat_emoji_and_summarises_refunds():
     assert "48 ชั่วโมง" in home and 'href="/refund"' in home and "ไม่ต่ออายุอัตโนมัติ" in home
     estate = client_for(niche="realestate", line_bot_id="@x").get("/").text
     assert "ฉบับภาษาอังกฤษ + ภาษาจีน" in estate and "🇬🇧" not in estate
+
+
+def test_nutlab_homepage_on_its_own_domain_keeps_what_omise_checks():
+    c = client_for(line_bot_id="@543tmnev", business_name="Nutlab AI Tools", owner_name="สมชาย <ใจดี>")
+    home = c.get("/", headers={"host": "nutlab.in.th"})
+    assert home.status_code == 200 and "ที่ Nutlab ทำอยู่ตอนนี้" in home.text
+    for link in ('href="/caption"', 'href="/checkout"', 'href="/refund"', 'href="/terms"', 'href="/privacy"'):
+        assert link in home.text
+    assert 'id="service"' in home.text and "299 บาท" in home.text and "ทดลองใช้ฟรี 7 วัน" in home.text
+    assert "ให้บริการโดย Nutlab AI Tools (สมชาย &lt;ใจดี&gt;)" in home.text and "📌" not in home.text
+    # the product page moves to /caption on that host, and its own links follow it
+    caption = c.get("/caption", headers={"host": "nutlab.in.th"}).text
+    assert "แคปชันขายดี AI" in caption and 'href="/caption#service"' in caption and "สมชาย &lt;ใจดี&gt;" in caption
+    for path in ("/checkout", "/refund", "/terms", "/privacy"):
+        assert c.get(path, headers={"host": "nutlab.in.th"}).status_code == 200
+
+
+def test_bot_domain_still_shows_the_product_page():
+    c = client_for(line_bot_id="@543tmnev")
+    for host in ("caption.nutlab.in.th", "testserver"):
+        page = c.get("/", headers={"host": host}).text
+        assert "ที่ Nutlab ทำอยู่ตอนนี้" not in page and 'href="/#service"' in page and "ชื่อสินค้าติด SEO 3 แบบ" in page
+
+
+def test_homepage_only_for_the_caption_bot():
+    page = client_for(niche="realestate", line_bot_id="@x").get("/", headers={"host": "nutlab.in.th"}).text
+    assert "ประกาศอสังหา AI" in page and "ที่ Nutlab ทำอยู่ตอนนี้" not in page
