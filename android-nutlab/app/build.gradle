@@ -1,0 +1,39 @@
+plugins { id 'com.android.application' }
+
+// Signing for Google Play: the upload key is NEVER kept in this repo.
+// CI writes it from GitHub Secrets (see PLAY-STORE.md); without them the build makes an unsigned AAB.
+def uploadStore = System.getenv('UPLOAD_KEYSTORE_FILE')
+
+android {
+    namespace 'th.in.nutlab.app'
+    compileSdk 36
+    defaultConfig {
+        // The applicationId can't change after the first upload to Play.
+        applicationId 'th.in.nutlab.app'
+        minSdk 26
+        targetSdk 36
+        // Play needs a higher versionCode on every upload; CI passes the run number.
+        versionCode((System.getenv('VERSION_CODE') ?: '1').toInteger())
+        versionName '1.0.' + (System.getenv('VERSION_CODE') ?: '1')
+    }
+    signingConfigs {
+        if (uploadStore) {
+            upload {
+                storeFile file(uploadStore)
+                storePassword System.getenv('UPLOAD_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('UPLOAD_KEY_ALIAS')
+                keyPassword System.getenv('UPLOAD_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (uploadStore) signingConfig signingConfigs.upload
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nutlab</string>
+    <string name="offline_title">ยังต่ออินเทอร์เน็ตไม่ได้</string>
+    <string name="offline_body">เช็กสัญญาณเน็ตแล้วลองใหม่อีกครั้ง</string>
+    <string name="retry">ลองใหม่</string>
+</resources>

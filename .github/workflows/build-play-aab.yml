@@ -1,0 +1,64 @@
+name: Build Nutlab app for Google Play
+
+# Builds android-nutlab/ (the Nutlab app for Google Play):
+#   nutlab-aab  -> the .aab file you upload in Play Console
+#   nutlab-apk  -> an .apk you can install on your own phone to try it
+# Signed with your Play upload key when the four NUTLAB_UPLOAD_* secrets exist (see android-nutlab/PLAY-STORE.md);
+# without them the files are unsigned (fine for checking the build, Play won't accept an unsigned .aab).
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, play-app]
+    paths:
+      - "android-nutlab/**"
+      - ".github/workflows/build-play-aab.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      VERSION_CODE: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Upload key from secrets (optional)
+        env:
+          KEYSTORE_B64: ${{ secrets.NUTLAB_UPLOAD_KEYSTORE_B64 }}
+          STORE_PW: ${{ secrets.NUTLAB_UPLOAD_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.NUTLAB_UPLOAD_KEY_ALIAS }}
+          KEY_PW: ${{ secrets.NUTLAB_UPLOAD_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::warning::No NUTLAB_UPLOAD_* secrets: building UNSIGNED files. Play Console needs a signed .aab."
+            exit 0
+          fi
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          {
+            echo "UPLOAD_KEYSTORE_FILE=$RUNNER_TEMP/upload.jks"
+            echo "UPLOAD_KEYSTORE_PASSWORD=$STORE_PW"
+            echo "UPLOAD_KEY_ALIAS=$KEY_ALIAS"
+            echo "UPLOAD_KEY_PASSWORD=${KEY_PW:-$STORE_PW}"
+          } >> "$GITHUB_ENV"
+      - name: Build
+        working-directory: android-nutlab
+        run: ./gradlew --no-daemon bundleRelease assembleRelease
+      - name: Remove the key file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/upload.jks"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nutlab-aab
+          path: android-nutlab/app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nutlab-apk
+          path: android-nutlab/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
