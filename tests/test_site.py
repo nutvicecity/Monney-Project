@@ -63,3 +63,12 @@ def test_checkout_disabled_without_omise():
     page = c.get("/checkout").text
     assert "299" in page and 'name="accept"' in page and "disabled" in page
     assert c.post("/checkout", data={"months": "1", "accept": "1"}).status_code == 503
+
+
+def test_site_shows_niche_texts_without_chat_emoji_and_summarises_refunds():
+    home = client_for(line_bot_id="@x").get("/").text
+    assert "📌" not in home and "#️⃣" not in home and "📷" not in home
+    assert "ชื่อสินค้าติด SEO 3 แบบ" in home and "แฮชแท็กที่ใช่" in home
+    assert "48 ชั่วโมง" in home and 'href="/refund"' in home and "ไม่ต่ออายุอัตโนมัติ" in home
+    estate = client_for(niche="realestate", line_bot_id="@x").get("/").text
+    assert "ฉบับภาษาอังกฤษ + ภาษาจีน" in estate and "🇬🇧" not in estate
