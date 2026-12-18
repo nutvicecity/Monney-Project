@@ -4,15 +4,10 @@ nutlab.in.th is served by the caption (seller) bot, so the homepage sits in fron
 own pages: /caption (the product page), /checkout, /refund, /terms and /privacy keep working on
 the same host, and the same owner footer is shown, because the payment provider reviews them here.
 
-Look: near-black room lit by neon, as in the owner's reference picture. The light lives in two
-places only, the opening and the closing band; everything between is calm and flat so prices,
-terms and the service table read easily. The phones are drawn as real screens (thin frame, black
-shadow, a thin line of reflected light) and carry the real product: its example input and the
-shape of what the bot returns, labelled as a sample. No made-up customers, numbers or reviews.
-
-Motion: one entrance when the page opens (phones settle in, the spark lines draw once), quick
-press feedback on buttons, nothing that loops. All of it is off under prefers-reduced-motion.
-No external fonts or scripts, so the privacy policy stays true.
+Look: near-black with neon pink and electric blue, tilted phone screens with glowing edges, small
+sparks and a glowing pill button. Everything on the phones is the real product (its example input
+and what the bot returns), never made-up customers, numbers or reviews. No external fonts or
+scripts, so the privacy policy stays true.
 """
 
 from html import escape
@@ -25,15 +20,6 @@ from .site import _add_friend_url, _ai_processors, _contact_items, _plain, _prov
 BAAN_URL = "https://baan.nutlab.in.th"   # the real-estate bot's own site (deploy/domains.conf)
 FOOD_LINE_ID = "@897rxcqa"               # ครัวอร่อยสั่งง่าย (docs/PROJECT.md); its price is on its /apply page
 
-# What one caption answer holds. Mirrors the rules in niches.SELLER_PROMPT (a test keeps them in step).
-ANSWER_PARTS = (
-    ("ชื่อสินค้า SEO", "3 แบบ แต่ละแบบไม่เกิน 100 ตัวอักษร ใช้คำที่คนไทยค้นหาจริง "
-                       "ไม่ใส่ราคาหรือโปรโมชันในชื่อ เพราะ Shopee และ Lazada ไม่อนุญาต"),
-    ("แคปชันขาย", "4–6 บรรทัด เปิดด้วยสิ่งที่ลูกค้าอยากได้ บอกจุดเด่น 3 ข้อ แล้วปิดด้วยการชวนกดสั่ง"),
-    ("สคริปต์คลิปสั้น", "คลิป 15–30 วินาที แบ่งเป็นช่วงเปิด 3 วินาทีแรก กลางคลิป และปิดท้าย บอกทั้งภาพที่ถ่ายและคำพูด"),
-    ("แฮชแท็ก", "10–15 แท็ก ผสมแท็กกว้างกับแท็กเฉพาะสินค้า"),
-)
-
 
 def is_home_host(s: Settings, host: str) -> bool:
     """True when this request came in on a Nutlab homepage name. Only the caption bot has one."""
@@ -43,452 +29,383 @@ def is_home_host(s: Settings, host: str) -> bool:
 
 STYLE = """
 * { box-sizing: border-box; }
-html { color-scheme: dark; -webkit-text-size-adjust: 100%; }
-body { position: relative; margin: 0; font-family: var(--sans); color: var(--ink); background: var(--bg);
-  font-size: 17px; line-height: 1.75; overflow-x: hidden; }
-a { color: var(--link); text-underline-offset: 3px; }
-a:focus-visible { outline: 2px solid var(--link); outline-offset: 3px; border-radius: 6px; }
-h1, h2, h3 { margin: 0; line-height: 1.3; letter-spacing: -.005em; text-wrap: balance; }
-h2 { font-size: clamp(1.6rem, 3.1vw, 2.25rem); font-weight: 700; }
-h3 { font-size: 1.12rem; font-weight: 600; }
-p { margin: 0; }
-.wrap { max-width: 1140px; margin: 0 auto; padding: 0 24px; }
-.skip { position: absolute; left: 12px; top: -60px; background: var(--ink); color: var(--bg); padding: 8px 14px;
-  border-radius: 8px; z-index: 10; }
-.skip:focus { top: 12px; }
-
-/* buttons: one filled action, everything else is a text link */
-.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 24px;
-  border-radius: 999px; background: var(--action); color: var(--action-ink); font-weight: 700; text-decoration: none;
-  transition: background-color .16s cubic-bezier(.2,0,0,1), box-shadow .16s cubic-bezier(.2,0,0,1), transform .1s cubic-bezier(.2,0,0,1); }
-.btn:hover { background: var(--action-hi); }
-.btn:active { transform: scale(.97); }
-.btn.lit { box-shadow: 0 0 0 1px rgba(255,255,255,.5) inset, 0 0 28px rgba(110,160,255,.55), 0 0 64px rgba(110,160,255,.28); }
-.btn.lit:hover { box-shadow: 0 0 0 1px rgba(255,255,255,.6) inset, 0 0 32px rgba(130,175,255,.7), 0 0 80px rgba(130,175,255,.32); }
-.btn.small { min-height: 44px; padding: 0 18px; font-size: .95rem; }
-.go { font-weight: 600; }
-
-/* the lit room behind the opening (decoration only) */
-.room { position: absolute; top: 0; left: 0; right: 0; height: 1000px; z-index: -1; overflow: hidden; pointer-events: none;
-  -webkit-mask-image: linear-gradient(#000 72%, transparent); mask-image: linear-gradient(#000 72%, transparent); }
-.room::before { content: ""; position: absolute; inset: 0;
+html { color-scheme: dark; -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body { margin: 0; font-family: var(--sans); color: var(--ink); background: #07060b; line-height: 1.7;
+  font-size: 16.5px; overflow-x: hidden; }
+/* the room: violet haze, a pink glow behind the phones and out-of-focus red lights */
+body::before { content: ""; position: fixed; inset: 0; z-index: -2; pointer-events: none;
   background:
-    radial-gradient(38% 42% at 72% 42%, rgba(255,48,200,.44), transparent 70%),
-    radial-gradient(28% 36% at 93% 70%, rgba(70,120,255,.26), transparent 72%),
-    radial-gradient(38% 46% at 6% 84%, rgba(120,40,210,.22), transparent 72%),
-    linear-gradient(180deg, #120b1d 0%, var(--bg) 96%); }
-.room::after { content: ""; position: absolute; inset: 0; filter: blur(2px);
+    radial-gradient(60vw 50vh at 72% 18%, rgba(255,43,214,.16), transparent 70%),
+    radial-gradient(50vw 60vh at 10% 70%, rgba(61,123,255,.12), transparent 70%),
+    radial-gradient(80vw 70vh at 50% 110%, rgba(120,40,200,.22), transparent 70%),
+    linear-gradient(180deg, #0c0914 0%, #07060b 45%, #0a0712 100%); }
+body::after { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; filter: blur(1.5px); opacity: .9;
   background:
-    radial-gradient(circle at 54% 9%, rgba(255,60,80,.7) 0 3px, transparent 8px),
-    radial-gradient(circle at 96% 14%, rgba(255,60,80,.55) 0 5px, transparent 12px),
-    radial-gradient(circle at 88% 46%, rgba(255,90,120,.45) 0 2px, transparent 6px),
-    radial-gradient(circle at 63% 80%, rgba(255,60,80,.5) 0 6px, transparent 14px),
-    radial-gradient(circle at 4% 30%, rgba(255,60,80,.35) 0 4px, transparent 10px),
-    radial-gradient(circle at 99% 84%, rgba(255,60,80,.45) 0 3px, transparent 8px),
-    radial-gradient(circle at 44% 64%, rgba(255,90,120,.22) 0 8px, transparent 18px); }
+    radial-gradient(circle at 6% 14%, rgba(255,58,72,.75) 0 3px, transparent 7px),
+    radial-gradient(circle at 18% 6%, rgba(255,58,72,.45) 0 5px, transparent 11px),
+    radial-gradient(circle at 93% 9%, rgba(255,58,72,.6) 0 4px, transparent 9px),
+    radial-gradient(circle at 84% 31%, rgba(255,90,120,.5) 0 2px, transparent 6px),
+    radial-gradient(circle at 97% 52%, rgba(255,58,72,.55) 0 6px, transparent 13px),
+    radial-gradient(circle at 3% 47%, rgba(255,58,72,.5) 0 4px, transparent 10px),
+    radial-gradient(circle at 12% 83%, rgba(255,58,72,.4) 0 7px, transparent 15px),
+    radial-gradient(circle at 46% 4%, rgba(255,90,120,.45) 0 2px, transparent 5px),
+    radial-gradient(circle at 63% 92%, rgba(255,58,72,.45) 0 4px, transparent 10px),
+    radial-gradient(circle at 89% 78%, rgba(255,58,72,.6) 0 3px, transparent 8px),
+    radial-gradient(circle at 37% 63%, rgba(255,90,120,.25) 0 2px, transparent 5px),
+    radial-gradient(circle at 74% 57%, rgba(255,58,72,.3) 0 9px, transparent 18px); }
+a { color: var(--blue-ink); text-underline-offset: 3px; }
+h1, h2, h3 { line-height: 1.25; letter-spacing: -.01em; margin: 0; }
+h2 { font-size: clamp(1.5rem, 3.2vw, 2.1rem); font-weight: 700; }
+.wrap { max-width: 1160px; margin: 0 auto; padding: 0 22px; }
+.muted { color: var(--muted); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-/* header */
-.bar nav { display: flex; align-items: center; gap: 28px; min-height: 76px; }
-.mark { color: var(--ink); text-decoration: none; font-weight: 800; font-size: 1.3rem; letter-spacing: -.02em; margin-right: auto; }
-.bar .links { display: flex; align-items: center; gap: 24px; }
-.bar .links a:not(.btn) { color: var(--muted); text-decoration: none; font-size: .98rem; }
-.bar .links a:not(.btn):hover { color: var(--ink); }
+/* glowing pill: the one loud button on the page */
+.pill { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 54px;
+  padding: 14px 30px; border-radius: 999px; font: inherit; font-weight: 700; font-size: 1.05rem;
+  color: #fff; text-decoration: none; border: 1px solid rgba(170,200,255,.85);
+  background: linear-gradient(180deg, rgba(255,255,255,.22), rgba(255,255,255,0) 60%), linear-gradient(90deg, #2f6bff, #5a4dff);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.55), 0 0 0 4px rgba(61,123,255,.16), 0 0 22px rgba(61,123,255,.75),
+    0 0 70px rgba(110,80,255,.5); text-shadow: 0 0 12px rgba(180,210,255,.8); transition: box-shadow .2s, transform .2s; }
+.pill:hover { transform: translateY(-1px); box-shadow: inset 0 1px 0 rgba(255,255,255,.6), 0 0 0 5px rgba(61,123,255,.22),
+  0 0 30px rgba(61,123,255,.95), 0 0 90px rgba(110,80,255,.6); }
+.pill.small { min-height: 40px; padding: 7px 18px; font-size: .95rem; }
+.textlink { color: var(--ink); font-weight: 600; text-decoration: none; border-bottom: 1px solid rgba(255,79,154,.7);
+  padding-bottom: 2px; }
+.textlink:hover { color: #fff; border-bottom-color: var(--pink); text-shadow: 0 0 14px rgba(255,79,154,.7); }
+a:focus-visible, .pill:focus-visible { outline: 2px solid #9cc0ff; outline-offset: 4px; }
 
-/* opening */
-.hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); gap: 32px; align-items: center;
-  padding-top: 24px; padding-bottom: 80px; min-height: min(780px, 92vh); }
-.hero h1 { font-size: clamp(2.15rem, 3.9vw, 3.3rem); font-weight: 800; line-height: 1.2; }
-.nw { white-space: nowrap; }
-.hero .lede { margin-top: 22px; font-size: 1.15rem; color: var(--muted); max-width: 31em; }
-.acts { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 26px; margin-top: 34px; }
-.hero .fact { margin-top: 20px; color: var(--faint); font-size: .95rem; }
+/* top bar */
+.bar { position: sticky; top: 0; z-index: 20; background: rgba(7,6,11,.66);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border-bottom: 1px solid rgba(255,255,255,.06); }
+.bar nav { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 66px; flex-wrap: wrap; }
+.mark { font-weight: 800; font-size: 1.3rem; letter-spacing: -.02em; color: #fff; text-decoration: none; }
+.mark i { font-style: normal; color: var(--pink); text-shadow: 0 0 10px rgba(255,43,214,.9), 0 0 26px rgba(255,43,214,.5); }
+.bar .links { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
+.bar .links a:not(.pill) { color: var(--muted); text-decoration: none; padding: 6px 11px; border-radius: 8px; font-size: .96rem; }
+.bar .links a:not(.pill):hover { color: #fff; }
+.bar .links .pill { margin-left: 8px; }
+
+/* hero */
+.hero { display: grid; grid-template-columns: 1fr 1.08fr; gap: 30px; align-items: center; padding-top: 56px; padding-bottom: 72px; }
+.kicker { display: inline-flex; align-items: center; gap: 10px; color: var(--muted); font-size: .95rem; margin: 0 0 18px; }
+.kicker::before { content: ""; width: 26px; height: 2px; border-radius: 2px; background: var(--pink);
+  box-shadow: 0 0 10px var(--pink); }
+h1 { font-size: clamp(2.1rem, 5.2vw, 3.6rem); font-weight: 800; margin-bottom: 20px; }
+h1 em { font-style: normal; color: #ff7ad9; text-shadow: 0 0 18px rgba(255,43,214,.75), 0 0 46px rgba(255,43,214,.35); }
+.lede { color: var(--muted); font-size: 1.12rem; max-width: 31em; margin: 0 0 30px; }
+.cta { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
+.terms-line { margin: 22px 0 0; color: var(--faint); font-size: .93rem; }
+.terms-line a { color: var(--muted); }
 
 /* the phones */
-.stage { position: relative; width: 37em; height: 38em; margin: 0 auto; font-size: clamp(10.5px, 1.24vw, 14.5px); }
-.stage > div { position: absolute; inset: 0; }
-.zaps { position: absolute; left: -3em; top: -3em; width: calc(100% + 6em); height: calc(100% + 6em); overflow: visible; }
+.stage { position: relative; width: 36em; height: 37em; margin: 0 auto; font-size: clamp(10px, 1.22vw, 14.5px); }
+.stage::before { content: ""; position: absolute; inset: 8% 4% 6% 6%; border-radius: 50%; z-index: 0; pointer-events: none;
+  background: radial-gradient(closest-side, rgba(255,43,214,.55), rgba(140,70,255,.3) 55%, transparent);
+  filter: blur(1.4em); }
+.phone { position: absolute; width: 14em; height: 28.5em; border-radius: 2.3em; padding: 2px;
+  background: linear-gradient(160deg, #ff4fd8 0%, #9b5cff 48%, #3d8bff 100%);
+  box-shadow: 0 0 .9em rgba(255,43,214,.55), 0 0 2.8em rgba(110,80,255,.4), 0 2.2em 3.4em -.6em rgba(0,0,0,.85); }
+.phone::after { content: ""; position: absolute; inset: 2px; border-radius: calc(2.3em - 2px); pointer-events: none;
+  background: linear-gradient(125deg, rgba(255,255,255,.13) 0%, rgba(255,255,255,0) 34%); }
+.screen { height: 100%; border-radius: calc(2.3em - 2px); overflow: hidden; background: #0f0c18; display: flex; flex-direction: column; }
+.notch { width: 4.6em; height: 1.05em; border-radius: 0 0 .8em .8em; background: #07060b; margin: 0 auto; flex: none; }
+.chat-head { display: flex; align-items: center; gap: .6em; padding: .7em 1em; font-size: .82em; font-weight: 700;
+  border-bottom: 1px solid rgba(255,255,255,.06); flex: none; }
+.chat-head small { display: block; font-weight: 400; color: #8f8aa3; font-size: .9em; line-height: 1.3; }
+.ava { width: 2.2em; height: 2.2em; border-radius: 50%; flex: none; display: grid; place-items: center; font-weight: 800;
+  font-size: .92em; color: #0f0c18; }
+.chat { padding: .9em .85em; display: flex; flex-direction: column; gap: .6em; font-size: .78em; line-height: 1.5; }
+.bub { max-width: 88%; padding: .6em .8em; border-radius: 1.1em; }
+.bub.me { align-self: flex-end; background: #06c755; color: #04210f; border-bottom-right-radius: .35em; font-weight: 600; }
+.bub.bot { align-self: flex-start; background: #221d31; border-bottom-left-radius: .35em; }
+.bub.bot b { display: block; font-size: .95em; margin-top: .45em; color: #fff; }
+.bub.bot b:first-child { margin-top: 0; }
+.ln { display: block; height: .42em; border-radius: .3em; background: rgba(255,255,255,.14); margin: .32em 0; }
+.ln.s { width: 62%; } .ln.m { width: 80%; }
+.time { align-self: center; font-size: .85em; color: #6f6a82; }
+.menu { padding: .8em .85em; display: flex; flex-direction: column; gap: .55em; font-size: .8em; }
+.dish { display: flex; align-items: center; gap: .7em; padding: .55em; border-radius: .9em; background: #1b1728; }
+.dish .pic { width: 3em; height: 3em; border-radius: .7em; flex: none;
+  background: radial-gradient(circle at 35% 35%, #ffd38a, #e0742d 55%, #7a2d10); }
+.dish .pic.b { background: radial-gradient(circle at 40% 40%, #ffe7b8, #c98a3a 50%, #5e3510); }
+.dish .pic.c { background: radial-gradient(circle at 40% 35%, #d6f5c8, #5aa36b 55%, #1f4a2b); }
+.dish span { flex: 1; line-height: 1.35; } .dish em { font-style: normal; color: #ff9be4; font-weight: 700; }
+.add { width: 1.7em; height: 1.7em; border-radius: 50%; background: #06c755; color: #04210f; display: grid; place-items: center; font-weight: 800; }
+.cartbar { margin: auto .85em .9em; padding: .75em 1em; border-radius: 1.2em; background: #06c755; color: #04210f;
+  font-size: .8em; font-weight: 700; display: flex; justify-content: space-between; }
+.paycard { position: absolute; width: 15.5em; padding: 1.1em 1.2em; border-radius: 1.3em; font-size: 1em;
+  background: rgba(22,18,34,.86); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  border: 1px solid rgba(120,170,255,.75);
+  box-shadow: 0 0 .9em rgba(61,139,255,.65), 0 0 2.6em rgba(61,139,255,.35), 0 1.8em 3em -.6em rgba(0,0,0,.9); }
+.paycard .row { display: flex; justify-content: space-between; gap: 1em; font-size: .8em; color: #b9b3cc; padding: .25em 0; }
+.paycard .sum { font-size: 1.05em; color: #fff; font-weight: 800; border-top: 1px dashed rgba(255,255,255,.15); margin-top: .35em; padding-top: .55em; }
+.paycard .qr { margin-top: .7em; display: flex; align-items: center; gap: .8em; font-size: .74em; color: #9c97ae; line-height: 1.4; }
+.paycard .qr svg { width: 3.6em; height: 3.6em; flex: none; border-radius: .35em; }
+.p1 { left: 10.8em; top: .6em; transform: rotate(-5deg); z-index: 3; }
+.p2 { left: 1.6em; top: 5.2em; transform: rotate(-14deg); z-index: 2; }
+.p3 { left: 20.6em; top: 4.2em; transform: rotate(11deg); z-index: 2; }
+.p4 { left: 4.6em; top: 25.6em; transform: rotate(-4deg); z-index: 4; }
+.zaps { position: absolute; inset: -2em; width: calc(100% + 4em); height: calc(100% + 4em); z-index: 5; pointer-events: none; overflow: visible; }
 .zaps path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
-.zaps .core { stroke: #ffd6fa; stroke-width: 1.1; }
-.zaps .halo { stroke: #ff3bd4; stroke-width: 4; opacity: .55; filter: blur(2.5px); }
-.zaps circle { fill: #ffd6fa; }
-.phone { position: absolute; z-index: 1; width: 15.2em; aspect-ratio: 9 / 19; padding: .42em; border-radius: 2.5em;
-  background: #0e0d13; box-shadow: 0 0 0 1px rgba(255,255,255,.12), 0 2.4em 3.6em -1.2em rgba(0,0,0,.95); }
-.phone::before { content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none;
-  background: linear-gradient(160deg, rgba(255,120,230,.95), rgba(255,255,255,.08) 38%, rgba(255,255,255,.05) 62%, rgba(120,165,255,.9));
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor; mask-composite: exclude; }
-.screen { position: relative; height: 100%; border-radius: 2.1em; overflow: hidden; background: #eef1f6; color: #16181d;
-  display: flex; flex-direction: column; font-size: .88em; line-height: 1.45; }
-.status { display: flex; justify-content: space-between; padding: .7em 1.4em .2em; font-size: .86em; font-weight: 600;
-  font-variant-numeric: tabular-nums; background: #fff; }
-.head { display: flex; align-items: center; gap: .6em; padding: .5em 1em .7em; background: #fff; border-bottom: 1px solid #e3e6ec; }
-.head b { display: block; font-size: 1.02em; }
-.head small { display: block; color: #555c69; font-size: .86em; }
-.ava { flex: none; width: 2.1em; height: 2.1em; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 700; }
-.chat { flex: 1; display: flex; flex-direction: column; gap: .55em; padding: .8em; }
-.chat .day { align-self: center; font-size: .82em; color: #555c69; background: #dfe3ea; padding: .1em .8em; border-radius: 1em; }
-.bub { max-width: 88%; padding: .55em .8em; border-radius: 1.1em; }
-.bub.me { align-self: flex-end; background: #9fe870; border-bottom-right-radius: .35em; }
-.bub.bot { align-self: flex-start; background: #fff; border-bottom-left-radius: .35em; box-shadow: 0 1px 0 #dde1e8; }
-.bub.bot > b { display: block; font-size: .9em; color: #087a3c; }
-.bub.bot > span { display: block; margin-bottom: .45em; }
-.bub.bot > span:last-child { margin-bottom: 0; }
-.bub .more { color: #555c69; font-size: .9em; }
-.shop { flex: 1; padding: .7em .8em; display: flex; flex-direction: column; gap: .5em; }
-.dish { display: grid; grid-template-columns: 3em 1fr auto; gap: .7em; align-items: center; background: #fff; border-radius: .9em; padding: .5em .8em .5em .5em; }
-.dish i { width: 3em; height: 3em; border-radius: .7em; background: linear-gradient(135deg, #f6b26b, #c4622d); }
-.dish i.b { background: linear-gradient(135deg, #f7dd8a, #d99a3a); }
-.dish i.c { background: linear-gradient(135deg, #b9e39a, #5f9e3a); }
-.dish small { display: block; color: #555c69; font-variant-numeric: tabular-nums; }
-.dish .qty { font-weight: 700; color: #087a3c; font-variant-numeric: tabular-nums; }
-.compose { margin-top: auto; display: flex; align-items: center; gap: .6em; padding: .6em .9em 1.1em; background: #fff; border-top: 1px solid #e3e6ec; color: #555c69; }
-.compose span { flex: 1; background: #eef1f6; border-radius: 1em; padding: .3em .8em; }
-.cart { margin: auto .8em .9em; display: flex; justify-content: space-between; background: #06a84a; color: #fff; font-weight: 700;
-  padding: .7em 1em; border-radius: 1em; font-variant-numeric: tabular-nums; }
-.p1 { left: 11em; top: 1.2em; transform: rotate(-4deg); z-index: 2; }
-.p2 { left: .6em; top: 6em; transform: rotate(-13deg); }
-.p3 { left: 21.4em; top: 5.2em; transform: rotate(10deg); }
-.stage figcaption { position: absolute; left: 0; right: 0; bottom: -2.6em; text-align: center; color: var(--faint); font-size: 13px; }
+.zaps .core { stroke: #ffe6fb; stroke-width: 1.1; }
+.zaps .halo { stroke: #ff3bd4; stroke-width: 4; opacity: .55; filter: url(#glow); }
+.zaps g { animation: flick 4.2s steps(1, end) infinite; }
+.zaps g:nth-of-type(2) { animation-duration: 3.1s; animation-delay: -1.3s; }
+.zaps g:nth-of-type(3) { animation-duration: 5.3s; animation-delay: -2.2s; }
+.zaps g:nth-of-type(4) { animation-duration: 3.7s; animation-delay: -.6s; }
+.zaps g:nth-of-type(5) { animation-duration: 4.7s; animation-delay: -3.1s; }
+.zaps g:nth-of-type(6) { animation-duration: 3.4s; animation-delay: -1.9s; }
+@keyframes flick { 0%, 100% { opacity: .95; } 7% { opacity: .25; } 9% { opacity: 1; } 46% { opacity: .7; } 48% { opacity: .1; }
+  51% { opacity: .9; } 78% { opacity: .55; } }
+.zaps .ember { fill: #ffd2f4; filter: url(#glow); }
 
-/* calm sections */
-.sec { padding-top: 104px; }
-.sec-head { max-width: 40em; margin-bottom: 40px; }
-.sec-head p { margin-top: 14px; color: var(--muted); }
-.surface { background: var(--surface); border: 1px solid var(--line); border-radius: 22px; }
+/* products */
+.sec { padding-top: 56px; padding-bottom: 56px; }
+.sec-head { display: flex; justify-content: space-between; align-items: end; gap: 20px; margin-bottom: 26px; flex-wrap: wrap; }
+.sec-head h2::after { content: ""; display: block; width: 54px; height: 3px; border-radius: 3px; margin-top: 14px;
+  background: linear-gradient(90deg, var(--pink), #7a5cff); box-shadow: 0 0 14px rgba(255,43,214,.7); }
+.sec-head p { margin: 0; color: var(--muted); max-width: 30em; }
+.prods { display: grid; gap: 18px; }
+.prod { position: relative; display: grid; grid-template-columns: 1.15fr 1fr .95fr; gap: 28px; padding: 28px 30px;
+  border-radius: 22px; background: linear-gradient(180deg, rgba(28,22,42,.82), rgba(15,12,24,.82));
+  border: 1px solid rgba(255,255,255,.07); }
+.prod::before { content: ""; position: absolute; left: 30px; right: 30px; top: -1px; height: 2px; border-radius: 2px;
+  background: linear-gradient(90deg, transparent, var(--c), transparent); box-shadow: 0 0 16px var(--c); }
+.prod .for { color: var(--c-ink); font-size: .92rem; font-weight: 600; margin: 0 0 6px; }
+.prod h3 { font-size: 1.5rem; font-weight: 800; margin-bottom: 8px; }
+.prod p { margin: 0; color: var(--muted); }
+.prod ul { list-style: none; margin: 0; padding: 0; }
+.prod li { position: relative; padding: 7px 0 7px 18px; border-top: 1px solid rgba(255,255,255,.06); }
+.prod li:first-child { border-top: 0; }
+.prod li::before { content: ""; position: absolute; left: 0; top: 18px; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--c); box-shadow: 0 0 8px var(--c); }
+.prod dl { margin: 0 0 16px; display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: .96rem; }
+.prod dt { color: var(--faint); } .prod dd { margin: 0; font-weight: 600; }
+.prod .go { display: flex; gap: 18px; flex-wrap: wrap; }
 
-.steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 40px;
-  counter-reset: step; position: relative; }
-.steps::before { content: ""; position: absolute; left: 0; right: 0; top: 1.05em; height: 1px; background: var(--line); }
-.steps li { counter-increment: step; position: relative; }
-.steps li::before { content: counter(step); display: grid; place-items: center; width: 2.1em; height: 2.1em; border-radius: 50%;
-  background: var(--bg); border: 1px solid var(--line-strong); color: var(--ink); font-weight: 700; margin-bottom: 18px;
-  font-variant-numeric: tabular-nums; }
-.steps p { margin-top: 8px; color: var(--muted); }
+/* the paid service: everything the payment provider looks for, in one place */
+.offer { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.panel { border-radius: 22px; padding: 30px; background: rgba(20,16,31,.8); border: 1px solid rgba(255,255,255,.08); }
+.panel.lit { border-color: rgba(120,170,255,.6); box-shadow: 0 0 0 1px rgba(61,139,255,.15), 0 0 40px -6px rgba(61,139,255,.45); }
+.price { font-size: clamp(3rem, 7vw, 4.4rem); font-weight: 800; line-height: 1; margin: 10px 0 4px; letter-spacing: -.03em;
+  font-variant-numeric: tabular-nums; text-shadow: 0 0 26px rgba(61,139,255,.55); }
+.price small { font-size: 1.05rem; font-weight: 500; color: var(--muted); margin-left: 8px; letter-spacing: 0; }
+.ticks { list-style: none; margin: 18px 0 26px; padding: 0; }
+.ticks li { padding: 8px 0 8px 26px; position: relative; border-top: 1px solid rgba(255,255,255,.06); }
+.ticks li::before { content: ""; position: absolute; left: 2px; top: 15px; width: 10px; height: 5px;
+  border-left: 2px solid var(--blue-ink); border-bottom: 2px solid var(--blue-ink); transform: rotate(-45deg); }
+.panel h3 { font-size: 1.2rem; }
+.table-wrap { margin-top: 20px; overflow-x: auto; }
+table.detail { width: 100%; border-collapse: collapse; }
+table.detail th, table.detail td { text-align: left; vertical-align: top; padding: 13px 12px; border-bottom: 1px solid rgba(255,255,255,.07); }
+table.detail tr:last-child th, table.detail tr:last-child td { border-bottom: 0; }
+table.detail th { width: 28%; color: var(--muted); font-weight: 500; white-space: nowrap; }
+.fine { margin: 16px 0 0; color: var(--faint); font-size: .93rem; }
 
-.answer { display: grid; grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr); gap: 56px; align-items: start; }
-.reply { margin: 0; padding: 28px; }
-.reply .ask { margin-left: auto; width: fit-content; max-width: 90%; background: #9fe870; color: #16181d; padding: 10px 16px;
-  border-radius: 18px 18px 6px 18px; }
-.reply .out { margin-top: 16px; background: #fff; color: #16181d; padding: 18px 20px; border-radius: 18px 18px 18px 6px; line-height: 1.65; }
-.reply .out b { display: block; color: #087a3c; font-size: .92rem; margin-top: 14px; }
-.reply .out b:first-child { margin-top: 0; }
-.reply .out p { white-space: pre-line; }
-.reply .tag { color: #2450c8; }
-.reply figcaption { margin-top: 14px; color: var(--faint); font-size: .88rem; }
-.spec { margin: 0; }
-.spec div { display: grid; grid-template-columns: 9.5em 1fr; gap: 20px; padding: 20px 0; border-top: 1px solid var(--line); }
-.spec div:last-child { border-bottom: 1px solid var(--line); }
-.spec dt { font-weight: 600; }
-.spec dd { margin: 0; color: var(--muted); }
-.answer .rule { margin-top: 24px; color: var(--muted); }
+/* behind the lab + contact */
+.lab { display: grid; grid-template-columns: 1.3fr 1fr; gap: 20px; align-items: start; }
+.lab p { margin: 12px 0 0; color: var(--muted); max-width: 36em; }
+.contact ul { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 6px; }
 
-.offer { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: stretch; }
-.offer .surface { padding: 34px; }
-.price { font-size: clamp(3rem, 6vw, 4.2rem); font-weight: 800; line-height: 1; margin: 12px 0 26px; font-variant-numeric: tabular-nums; }
-.price small { font-size: 1.05rem; font-weight: 500; color: var(--muted); margin-left: 10px; }
-.ticks { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
-.ticks li { position: relative; padding-left: 28px; }
-.ticks li::before { content: ""; position: absolute; left: 3px; top: .62em; width: 12px; height: 7px; border-left: 2px solid var(--link);
-  border-bottom: 2px solid var(--link); transform: rotate(-45deg); }
-.offer .acts { margin-top: 30px; }
-.offer h3 { margin-bottom: 16px; }
-.offer .policy .ticks li::before { border-color: var(--faint); }
-.offer .policy a { display: inline-block; margin-top: 22px; }
-.fine { margin-top: 22px; color: var(--faint); font-size: .93rem; max-width: 52em; }
+footer { margin-top: 30px; border-top: 1px solid rgba(255,255,255,.07); background: rgba(5,4,8,.6); color: var(--muted);
+  padding: 30px 0 46px; font-size: .95rem; }
+footer .links { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-bottom: 14px; }
+footer .links a { color: var(--ink); text-decoration: none; }
+footer .links a:hover { color: #ff9be4; }
+footer p { margin: 0; }
 
-.table-wrap { overflow-x: auto; }
-.detail { width: 100%; border-collapse: collapse; }
-.detail th, .detail td { text-align: left; vertical-align: top; padding: 16px 0; border-top: 1px solid var(--line); }
-.detail tr:last-child th, .detail tr:last-child td { border-bottom: 1px solid var(--line); }
-.detail th { width: 12em; padding-right: 24px; font-weight: 600; }
-.detail td { color: var(--muted); }
-.detail td b { color: var(--ink); }
-
-.index { list-style: none; margin: 0; padding: 0; }
-.index li { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.4fr) 13em; gap: 32px; align-items: start;
-  padding: 30px 0; border-top: 1px solid var(--line); }
-.index li:last-child { border-bottom: 1px solid var(--line); }
-.index .go { text-align: right; }
-.index .for { color: var(--faint); font-size: .95rem; margin-top: 4px; }
-.index p { color: var(--muted); }
-.index .facts { margin-top: 12px; font-size: .97rem; }
-.index .facts span { display: block; }
-.index .facts b { color: var(--ink); font-weight: 600; margin-right: 6px; }
-
-.letter { max-width: 44em; }
-.letter h2 { margin-bottom: 20px; }
-.letter p + p { margin-top: 16px; }
-.letter p { color: var(--muted); }
-
-/* closing band: the same light as the opening */
-.close { position: relative; isolation: isolate; overflow: hidden; margin-top: 120px; padding: 96px 0 88px; text-align: center; }
-.close::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
-  background: radial-gradient(45% 70% at 50% 100%, rgba(255,48,200,.28), transparent 70%),
-              radial-gradient(30% 50% at 50% 100%, rgba(80,130,255,.3), transparent 72%); }
-.close h2 { max-width: 18em; margin: 0 auto; }
-.close .acts { justify-content: center; }
-.contact { list-style: none; padding: 0; margin: 34px auto 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 28px; color: var(--muted); }
-
-footer { border-top: 1px solid var(--line); padding: 34px 0 46px; color: var(--faint); font-size: .93rem; }
-footer .links { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-bottom: 14px; }
-footer a { color: var(--muted); }
-
-/* motion: one entrance, then still */
-@media (prefers-reduced-motion: no-preference) {
-  html { scroll-behavior: smooth; }
-  .phone { animation: settle .72s cubic-bezier(.16,1,.3,1) both; }
-  .p2 { animation-delay: .08s; } .p3 { animation-delay: .16s; } .p1 { animation-delay: .24s; }
-  .zaps path { stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw .9s cubic-bezier(.65,0,.35,1) .55s forwards; }
-  .zaps circle { opacity: 0; animation: show .4s cubic-bezier(.2,0,0,1) 1.25s forwards; }
+@media (max-width: 940px) {
+  .hero { grid-template-columns: 1fr; padding-top: 34px; gap: 18px; }
+  .stage { font-size: min(14px, 2.45vw); }
+  .prod { grid-template-columns: 1fr; gap: 16px; }
+  .offer, .lab { grid-template-columns: 1fr; }
 }
-@keyframes settle { from { opacity: 0; translate: 0 2em; } }
-@keyframes draw { to { stroke-dashoffset: 0; } }
-@keyframes show { to { opacity: 1; } }
-
-@media (max-width: 980px) {
-  .room { height: 1500px; }
-  .hero { grid-template-columns: 1fr; min-height: 0; padding-bottom: 64px; }
-  .stage { font-size: min(14px, 2.5vw); margin-top: 24px; }
-  .answer, .offer { grid-template-columns: 1fr; gap: 28px; }
-  .index li { grid-template-columns: 1fr; gap: 12px; }
-  .index .go { text-align: left; }
+@media (max-width: 560px) {
+  body { font-size: 16px; }
+  .bar .links a:not(.pill) { display: none; }
+  .cta .pill { width: 100%; }
+  .panel, .prod { padding: 22px 20px; }
+  table.detail th, table.detail td { display: block; width: auto; padding: 3px 0; border: 0; }
+  table.detail tr { display: block; padding: 12px 0; border-bottom: 1px solid rgba(255,255,255,.07); }
 }
-@media (max-width: 720px) {
-  body { font-size: 16.5px; }
-  .bar .links a:not(.btn) { display: none; }
-  .bar nav { min-height: 64px; }
-  .hero { overflow-x: clip; }
-  .stage { width: 25em; height: 35em; font-size: min(14px, 3.55vw); }
-  .p1 { left: 4.9em; top: .6em; }
-  .stage figcaption { bottom: -3.6em; }
-  .hero { padding-bottom: 96px; }
-  .p2 { left: -5.6em; top: 5em; }
-  .p3 { left: 15.6em; top: 4.4em; }
-  .steps { grid-template-columns: 1fr; gap: 28px; }
-  .steps::before { display: none; }
-  .spec div { grid-template-columns: 1fr; gap: 4px; }
-  .detail th, .detail td { display: block; width: auto; padding: 0; border: 0; }
-  .detail th { padding-top: 16px; border-top: 1px solid var(--line); }
-  .detail td { padding: 4px 0 16px; }
-  .detail tr:last-child th { border-bottom: 0; }
-  .detail tr:last-child td { border-bottom: 1px solid var(--line); }
-  .offer .surface, .reply { padding: 24px; }
-  .sec { padding-top: 80px; }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; } .zaps g { animation: none; opacity: .85; } .pill { transition: none; }
 }
 """
 
-# Spark lines behind the phones: a core line and a blurred halo for each branch, plus a few embers.
-_BRANCHES = (
-    "M18 132 L44 118 L38 104 L66 92 L60 76 L88 66",
-    "M44 118 L30 96 L36 80",
-    "M352 40 L330 58 L338 72 L312 84 L318 102 L294 112",
-    "M330 58 L352 74 L346 92",
-    "M10 300 L36 290 L30 274 L58 270 L54 252",
-    "M366 278 L344 292 L350 308 L326 318 L334 336",
-)
-_EMBERS = ((88, 66, 1.6), (36, 80, 1.2), (294, 112, 1.6), (346, 92, 1.2), (54, 252, 1.4), (334, 336, 1.5), (60, 76, 1))
+# Hand-drawn lightning around the front phone. Coordinates are in the stage's own units (360 x 370).
+ZAPS = """<svg class="zaps" viewBox="-20 -20 400 410" aria-hidden="true">
+<defs><filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.6"/></filter></defs>
+<g><path class="halo" d="M96 92 l14 9 -6 7 17 6 -4 9 19 3"/><path class="core" d="M96 92 l14 9 -6 7 17 6 -4 9 19 3"/><path class="halo" d="M110 101 l-9 15 8 2 -6 12"/><path class="core" d="M110 101 l-9 15 8 2 -6 12"/></g>
+<g><path class="halo" d="M262 36 l-10 12 9 3 -13 11 7 4 -12 14"/><path class="core" d="M262 36 l-10 12 9 3 -13 11 7 4 -12 14"/><path class="halo" d="M256 51 l12 6 -3 8 11 3"/><path class="core" d="M256 51 l12 6 -3 8 11 3"/><path class="halo" d="M262 36 l9 -10 -6 -4 12 -9 -3 -6"/><path class="core" d="M262 36 l9 -10 -6 -4 12 -9 -3 -6"/></g>
+<g><path class="halo" d="M300 262 l-14 6 5 7 -16 5 6 8 -15 4"/><path class="core" d="M300 262 l-14 6 5 7 -16 5 6 8 -15 4"/><path class="halo" d="M286 268 l4 12 -8 3"/><path class="core" d="M286 268 l4 12 -8 3"/><path class="halo" d="M300 262 l18 -9 -4 -7 17 -4 -2 -9 14 -6 -3 -8"/><path class="core" d="M300 262 l18 -9 -4 -7 17 -4 -2 -9 14 -6 -3 -8"/></g>
+<g><path class="halo" d="M40 262 l12 -4 -2 9 13 -3 -3 8 12 -2"/><path class="core" d="M40 262 l12 -4 -2 9 13 -3 -3 8 12 -2"/><path class="halo" d="M40 262 l-14 -10 6 -5 -12 -9 7 -3 -9 -11"/><path class="core" d="M40 262 l-14 -10 6 -5 -12 -9 7 -3 -9 -11"/><path class="halo" d="M27 250 l-11 6 2 -8"/><path class="core" d="M27 250 l-11 6 2 -8"/></g>
+<g><path class="halo" d="M352 150 l-12 10 8 4 -14 8 9 5 -11 9"/><path class="core" d="M352 150 l-12 10 8 4 -14 8 9 5 -11 9"/><path class="halo" d="M344 162 l14 4 -2 7"/><path class="core" d="M344 162 l14 4 -2 7"/></g>
+<g><path class="halo" d="M18 150 l13 9 -9 4 12 8 -8 5 11 10"/><path class="core" d="M18 150 l13 9 -9 4 12 8 -8 5 11 10"/><path class="halo" d="M31 159 l-13 5 3 6"/><path class="core" d="M31 159 l-13 5 3 6"/></g>
+<g><circle class="ember" cx="36" cy="264" r="1.6"/><circle class="ember" cx="304" cy="259" r="2.0"/><circle class="ember" cx="266" cy="32" r="2.4"/><circle class="ember" cx="92" cy="89" r="1.6"/><circle class="ember" cx="352" cy="148" r="2.0"/><circle class="ember" cx="18" cy="150" r="2.4"/><circle class="ember" cx="140" cy="372" r="1.6"/><circle class="ember" cx="214" cy="-4" r="2.0"/><circle class="ember" cx="330" cy="330" r="2.4"/></g>
+</svg>"""
 
 
-def _zaps() -> str:
-    paths = "".join(f'<path class="halo" pathLength="1" d="{d}"/><path class="core" pathLength="1" d="{d}"/>' for d in _BRANCHES)
-    dots = "".join(f'<circle cx="{x}" cy="{y}" r="{r}"/>' for x, y, r in _EMBERS)
-    return f'<svg class="zaps" viewBox="0 0 370 380" preserveAspectRatio="none">{paths}{dots}</svg>'
+QR_MARK = ('<svg viewBox="-2 -2 25 25" aria-hidden="true"><rect x="-2" y="-2" width="25" height="25" fill="#fff"/>'
+           '<path fill="#0f0c18" d="M0 0h1v1h-1zM0 1h1v1h-1zM0 2h1v1h-1zM0 3h1v1h-1zM0 4h1v1h-1zM0 5h1v1h-1zM0 6h1v1h-1zM0 8h1v1h-1zM0 9h1v1h-1zM0 11h1v1h-1zM0 14h1v1h-1zM0 15h1v1h-1zM0 16h1v1h-1zM0 17h1v1h-1zM0 18h1v1h-1zM0 19h1v1h-1zM0 20h1v1h-1zM1 0h1v1h-1zM1 6h1v1h-1zM1 8h1v1h-1zM1 9h1v1h-1zM1 11h1v1h-1zM1 12h1v1h-1zM1 14h1v1h-1zM1 20h1v1h-1zM2 0h1v1h-1zM2 2h1v1h-1zM2 3h1v1h-1zM2 4h1v1h-1zM2 6h1v1h-1zM2 8h1v1h-1zM2 9h1v1h-1zM2 10h1v1h-1zM2 12h1v1h-1zM2 14h1v1h-1zM2 16h1v1h-1zM2 17h1v1h-1zM2 18h1v1h-1zM2 20h1v1h-1zM3 0h1v1h-1zM3 2h1v1h-1zM3 3h1v1h-1zM3 4h1v1h-1zM3 6h1v1h-1zM3 8h1v1h-1zM3 12h1v1h-1zM3 14h1v1h-1zM3 16h1v1h-1zM3 17h1v1h-1zM3 18h1v1h-1zM3 20h1v1h-1zM4 0h1v1h-1zM4 2h1v1h-1zM4 3h1v1h-1zM4 4h1v1h-1zM4 6h1v1h-1zM4 9h1v1h-1zM4 11h1v1h-1zM4 12h1v1h-1zM4 14h1v1h-1zM4 16h1v1h-1zM4 17h1v1h-1zM4 18h1v1h-1zM4 20h1v1h-1zM5 0h1v1h-1zM5 6h1v1h-1zM5 8h1v1h-1zM5 9h1v1h-1zM5 11h1v1h-1zM5 14h1v1h-1zM5 20h1v1h-1zM6 0h1v1h-1zM6 1h1v1h-1zM6 2h1v1h-1zM6 3h1v1h-1zM6 4h1v1h-1zM6 5h1v1h-1zM6 6h1v1h-1zM6 9h1v1h-1zM6 11h1v1h-1zM6 12h1v1h-1zM6 14h1v1h-1zM6 15h1v1h-1zM6 16h1v1h-1zM6 17h1v1h-1zM6 18h1v1h-1zM6 19h1v1h-1zM6 20h1v1h-1zM7 8h1v1h-1zM7 10h1v1h-1zM7 11h1v1h-1zM8 1h1v1h-1zM8 4h1v1h-1zM8 9h1v1h-1zM8 11h1v1h-1zM8 12h1v1h-1zM8 14h1v1h-1zM8 16h1v1h-1zM9 0h1v1h-1zM9 9h1v1h-1zM9 14h1v1h-1zM9 15h1v1h-1zM9 17h1v1h-1zM9 19h1v1h-1zM9 20h1v1h-1zM10 0h1v1h-1zM10 2h1v1h-1zM10 3h1v1h-1zM10 4h1v1h-1zM10 6h1v1h-1zM10 7h1v1h-1zM10 12h1v1h-1zM10 13h1v1h-1zM10 14h1v1h-1zM10 17h1v1h-1zM10 18h1v1h-1zM10 19h1v1h-1zM10 20h1v1h-1zM11 2h1v1h-1zM11 3h1v1h-1zM11 4h1v1h-1zM11 5h1v1h-1zM11 12h1v1h-1zM11 17h1v1h-1zM11 18h1v1h-1zM11 19h1v1h-1zM12 0h1v1h-1zM12 1h1v1h-1zM12 2h1v1h-1zM12 3h1v1h-1zM12 4h1v1h-1zM12 5h1v1h-1zM12 6h1v1h-1zM12 7h1v1h-1zM12 8h1v1h-1zM12 9h1v1h-1zM12 10h1v1h-1zM12 13h1v1h-1zM12 14h1v1h-1zM12 15h1v1h-1zM12 16h1v1h-1zM12 17h1v1h-1zM13 9h1v1h-1zM13 10h1v1h-1zM13 11h1v1h-1zM13 12h1v1h-1zM13 14h1v1h-1zM13 15h1v1h-1zM13 18h1v1h-1zM13 20h1v1h-1zM14 0h1v1h-1zM14 1h1v1h-1zM14 2h1v1h-1zM14 3h1v1h-1zM14 4h1v1h-1zM14 5h1v1h-1zM14 6h1v1h-1zM14 12h1v1h-1zM14 13h1v1h-1zM14 14h1v1h-1zM14 18h1v1h-1zM14 19h1v1h-1zM15 0h1v1h-1zM15 6h1v1h-1zM15 13h1v1h-1zM15 15h1v1h-1zM15 16h1v1h-1zM15 17h1v1h-1zM15 18h1v1h-1zM15 19h1v1h-1zM16 0h1v1h-1zM16 2h1v1h-1zM16 3h1v1h-1zM16 4h1v1h-1zM16 6h1v1h-1zM16 9h1v1h-1zM16 13h1v1h-1zM16 14h1v1h-1zM16 15h1v1h-1zM16 16h1v1h-1zM16 17h1v1h-1zM17 0h1v1h-1zM17 2h1v1h-1zM17 3h1v1h-1zM17 4h1v1h-1zM17 6h1v1h-1zM17 11h1v1h-1zM17 17h1v1h-1zM17 19h1v1h-1zM18 0h1v1h-1zM18 2h1v1h-1zM18 3h1v1h-1zM18 4h1v1h-1zM18 6h1v1h-1zM18 9h1v1h-1zM18 10h1v1h-1zM18 13h1v1h-1zM18 14h1v1h-1zM18 15h1v1h-1zM18 18h1v1h-1zM19 0h1v1h-1zM19 6h1v1h-1zM19 9h1v1h-1zM19 11h1v1h-1zM19 12h1v1h-1zM19 17h1v1h-1zM19 20h1v1h-1zM20 0h1v1h-1zM20 1h1v1h-1zM20 2h1v1h-1zM20 3h1v1h-1zM20 4h1v1h-1zM20 5h1v1h-1zM20 6h1v1h-1zM20 8h1v1h-1zM20 9h1v1h-1zM20 10h1v1h-1zM20 12h1v1h-1zM20 13h1v1h-1zM20 14h1v1h-1zM20 16h1v1h-1zM20 20h1v1h-1z"/></svg>')
+
+
+def _lines(n: int) -> str:
+    widths = ("", "m", "s")
+    return "".join(f'<i class="ln {widths[i % 3]}"></i>' for i in range(n))
 
 
 def _stage(s: Settings) -> str:
     seller, estate = get_niche("seller"), get_niche("realestate")
-    est = "".join(f"<span>{escape(_plain(d))}</span>" for d in estate.deliverables[:3])
-    return f"""<figure class="stage" aria-label="ภาพตัวอย่างหน้าจอ: แชต {escape(seller.brand)} แชต {escape(estate.brand)} และหน้าสั่งอาหารครัวอร่อยสั่งง่าย">
+    cap = "".join(f"<b>{escape(_plain(d))}</b>{_lines(2)}" for d in seller.deliverables[:3])
+    est = "".join(f"<b>{escape(_plain(d))}</b>{_lines(1)}" for d in estate.deliverables[:3])
+    return f"""<figure class="stage" aria-label="ตัวอย่างหน้าจอ: แชตแคปชันขายดี AI แชตประกาศอสังหา AI หน้าสั่งอาหารครัวอร่อยสั่งง่าย และตะกร้าสมาชิก {s.monthly_price_thb:,} บาท">
 <div aria-hidden="true">
-  {_zaps()}
-  <div class="phone p2"><div class="screen">
-    <div class="status"><span>9:41</span><span>5G</span></div>
-    <div class="head"><span class="ava" style="background:#3f6fe6">อ</span><span><b>{escape(estate.brand)}</b><small>LINE</small></span></div>
+  <div class="phone p2"><div class="screen"><div class="notch"></div>
+    <div class="chat-head"><span class="ava" style="background:#7aa2ff">อ</span><span>{escape(estate.brand)}<small>ตัวอย่างการใช้งาน</small></span></div>
     <div class="chat"><span class="bub me">{escape(estate.example)}</span><span class="bub bot">{est}</span></div>
-    <div class="compose"><span>Aa</span></div>
   </div></div>
-  <div class="phone p3"><div class="screen">
-    <div class="status"><span>12:05</span><span>5G</span></div>
-    <div class="head"><span class="ava" style="background:#c9621f">ค</span><span><b>ครัวอร่อยสั่งง่าย</b><small>ร้านตัวอย่าง</small></span></div>
-    <div class="shop">
-      <div class="dish"><i></i><span>ก๋วยเตี๋ยวเรือหมู<small>45 บาท</small></span><span class="qty">1</span></div>
-      <div class="dish"><i class="b"></i><span>ข้าวมันไก่ทอด<small>55 บาท</small></span><span class="qty">1</span></div>
-      <div class="dish"><i class="c"></i><span>ชาเขียวมัทฉะ<small>45 บาท</small></span><span class="qty"></span></div>
+  <div class="phone p3"><div class="screen"><div class="notch"></div>
+    <div class="chat-head"><span class="ava" style="background:#ffb36b">ค</span><span>ครัวอร่อยสั่งง่าย<small>ร้านตัวอย่าง</small></span></div>
+    <div class="menu">
+      <div class="dish"><i class="pic"></i><span>ก๋วยเตี๋ยวเรือหมู<br><em>45 บาท</em></span><b class="add">+</b></div>
+      <div class="dish"><i class="pic b"></i><span>ข้าวมันไก่ทอด<br><em>55 บาท</em></span><b class="add">+</b></div>
+      <div class="dish"><i class="pic c"></i><span>ชาเขียวมัทฉะ<br><em>45 บาท</em></span><b class="add">+</b></div>
     </div>
-    <div class="cart"><span>ตะกร้า 2 รายการ</span><span>100 บาท</span></div>
+    <div class="cartbar"><span>ตะกร้า 2 รายการ</span><span>100 บาท</span></div>
   </div></div>
-  <div class="phone p1"><div class="screen">
-    <div class="status"><span>14:32</span><span>5G</span></div>
-    <div class="head"><span class="ava" style="background:#06a84a">แ</span><span><b>{escape(seller.brand)}</b><small>LINE {escape(s.line_bot_id)}</small></span></div>
-    <div class="chat"><span class="day">วันนี้</span>
-      <span class="bub me">{escape(seller.example)}</span>
-      <span class="bub bot"><b>ชื่อสินค้า SEO</b><span>เสื้อยืดคอตตอนสีขาว ไซซ์ S-XL ใส่ทำงาน ใส่เที่ยว</span>
-        <b>แคปชันขาย</b><span>หาเสื้อยืดสีขาวที่ใส่ได้ทุกวันอยู่ใช่ไหม</span>
-        <span class="more">พร้อมสคริปต์คลิปและแฮชแท็ก</span></span>
-    </div>
-    <div class="compose"><span>Aa</span></div>
+  <div class="phone p1"><div class="screen"><div class="notch"></div>
+    <div class="chat-head"><span class="ava" style="background:#06c755">แ</span><span>{escape(seller.brand)}<small>LINE {escape(s.line_bot_id)}</small></span></div>
+    <div class="chat"><span class="time">ตัวอย่างการใช้งาน</span>
+      <span class="bub me">{escape(seller.example)}</span><span class="bub bot">{cap}</span></div>
   </div></div>
-</div>
-<figcaption>ภาพตัวอย่าง ข้อความในจอเขียนขึ้นเพื่อแสดงรูปแบบ</figcaption>
-</figure>"""
-
-
-def _reply() -> str:
-    seller = get_niche("seller")
-    return f"""<figure class="reply surface">
-  <p class="ask">{escape(seller.example)}</p>
-  <div class="out">
-    <b>ชื่อสินค้า SEO</b><p>1. เสื้อยืดคอตตอนสีขาว ไซซ์ S-XL ใส่ทำงาน ใส่เที่ยว
-2. เสื้อยืดสีขาวผ้าคอตตอน มีไซซ์ S M L XL
-3. เสื้อยืดขาวเรียบ คอตตอน ใส่ได้ทุกวัน</p>
-    <b>แคปชันขาย</b><p>หาเสื้อยืดสีขาวที่ใส่ได้ทุกวันอยู่ใช่ไหม
-ผ้าคอตตอน สีขาว มีให้เลือกตั้งแต่ไซซ์ S ถึง XL
-ราคา 199 บาท กดสั่งได้เลย</p>
-    <b>สคริปต์คลิปสั้น</b><p>3 วินาทีแรก: ยกเสื้อขึ้นกล้อง แล้วพูดว่า "เสื้อยืดขาวตัวเดียว ใส่ได้ทั้งอาทิตย์"</p>
-    <b>แฮชแท็ก</b><p class="tag">#เสื้อยืด #เสื้อยืดสีขาว #เสื้อคอตตอน #เสื้อยืดผู้หญิง …</p>
+  <div class="paycard p4">
+    <div class="row"><span>สมาชิก 30 วัน</span><span>{s.monthly_price_thb:,} บาท</span></div>
+    <div class="row"><span>ตัดเงินอัตโนมัติ</span><span>ไม่มี</span></div>
+    <div class="row sum"><span>ยอดชำระ</span><span>{s.monthly_price_thb:,} บาท</span></div>
+    <div class="qr">{QR_MARK}<span>สแกนจ่ายด้วย QR PromptPay<br>ผ่าน Omise บนเว็บนี้</span></div>
   </div>
-  <figcaption>ตัวอย่างนี้เขียนขึ้นเพื่อแสดงรูปแบบ คำตอบจริงจากบอทยาวกว่านี้และขึ้นกับข้อมูลที่คุณส่ง</figcaption>
-</figure>"""
+  {ZAPS}
+</div></figure>"""
 
 
-def _others() -> str:
-    estate = get_niche("realestate")
-    gets = "".join(f"<span>{escape(_plain(d))}</span>" for d in estate.deliverables)
-    return f"""<ul class="index">
-  <li>
-    <div><h3>{escape(estate.brand)}</h3><p class="for">สำหรับนายหน้าและเจ้าของทรัพย์</p></div>
-    <div><p>ส่งรูปห้องหรือข้อมูลทรัพย์ในแชต LINE แล้วได้ประกาศขายหรือให้เช่าครบ 3 ภาษา ไทย อังกฤษ และจีน</p>
-      <p class="facts">{gets}</p></div>
-    <a class="go" href="{BAAN_URL}">ไปที่ baan.nutlab.in.th</a>
-  </li>
-  <li>
-    <div><h3>ครัวอร่อยสั่งง่าย</h3><p class="for">สำหรับร้านอาหาร</p></div>
-    <div><p>ลูกค้าสั่งอาหารในแชต LINE ของร้าน จ่ายพร้อมเพย์หรือเงินสด ร้านรับออเดอร์และแจ้งสถานะจากหน้าหลังร้าน ไม่หักค่า GP</p>
-      <p class="facts"><span><b>ทดลองใช้</b>ฟรี 1 เดือน นับจากออเดอร์แรก</span>
-        <span><b>ค่าบริการ</b>299 บาท / เดือน ต่อร้าน</span><span><b>LINE</b>{FOOD_LINE_ID}</span></p></div>
-    <a class="go" href="{_add_friend_url(FOOD_LINE_ID)}">เพิ่มเพื่อน LINE</a>
-  </li>
-</ul>"""
+def _products(s: Settings) -> str:
+    seller, estate = get_niche("seller"), get_niche("realestate")
+    line = _add_friend_url(s.line_bot_id)
+
+    def gets(n) -> str:
+        return "".join(f"<li>{escape(_plain(d))}</li>" for d in n.deliverables)
+
+    return f"""
+<article class="prod" style="--c:#ff3bd4;--c-ink:#ff8be0">
+  <div><p class="for">สำหรับแม่ค้าออนไลน์ Shopee, Lazada, TikTok Shop</p><h3>{escape(seller.brand)}</h3>
+    <p>ส่งรูปสินค้าหรือพิมพ์รายละเอียดในแชต LINE แล้วได้ข้อความขายพร้อมโพสต์กลับมาในไม่ถึง 1 นาที</p></div>
+  <ul>{gets(seller)}</ul>
+  <div><dl><dt>ใช้ผ่าน</dt><dd>LINE {escape(s.line_bot_id)}</dd><dt>ทดลองใช้</dt><dd>ฟรี {s.trial_days} วัน</dd>
+    <dt>สมาชิก</dt><dd>{s.monthly_price_thb:,} บาท / 30 วัน</dd></dl>
+    <div class="go"><a class="textlink" href="/caption">ดูรายละเอียด</a><a class="textlink" href="{line}">เพิ่มเพื่อน LINE</a></div></div>
+</article>
+<article class="prod" style="--c:#6f9bff;--c-ink:#a9c2ff">
+  <div><p class="for">สำหรับนายหน้าและเจ้าของทรัพย์</p><h3>{escape(estate.brand)}</h3>
+    <p>ส่งรูปห้องหรือข้อมูลทรัพย์ แล้วได้ประกาศขายหรือให้เช่าครบ 3 ภาษา ไทย อังกฤษ และจีน</p></div>
+  <ul>{gets(estate)}</ul>
+  <div><dl><dt>ใช้ผ่าน</dt><dd>LINE</dd><dt>ราคาและทดลองใช้</dt><dd>ดูที่หน้าบริการ</dd></dl>
+    <div class="go"><a class="textlink" href="{BAAN_URL}">ไปที่ baan.nutlab.in.th</a></div></div>
+</article>
+<article class="prod" style="--c:#ffb36b;--c-ink:#ffcf9e">
+  <div><p class="for">สำหรับร้านอาหาร</p><h3>ครัวอร่อยสั่งง่าย</h3>
+    <p>ลูกค้าสั่งอาหารในแชต LINE ของร้าน จ่ายพร้อมเพย์หรือเงินสด ร้านรับออเดอร์และเปลี่ยนสถานะจากหน้าหลังร้าน</p></div>
+  <ul><li>เมนู ตะกร้า และติดตามออเดอร์ใน LINE</li><li>แจ้งสถานะให้ลูกค้าทุกขั้น</li>
+    <li>หน้าหลังร้านมีเสียงเตือนออเดอร์ใหม่</li><li>ไม่หักค่า GP</li></ul>
+  <div><dl><dt>ใช้ผ่าน</dt><dd>LINE {FOOD_LINE_ID}</dd><dt>ทดลองใช้</dt><dd>ฟรี 1 เดือน นับจากออเดอร์แรก</dd>
+    <dt>ค่าบริการ</dt><dd>299 บาท / เดือน ต่อร้าน</dd></dl>
+    <div class="go"><a class="textlink" href="{_add_friend_url(FOOD_LINE_ID)}">เพิ่มเพื่อน LINE</a></div></div>
+</article>"""
 
 
 def page(s: Settings) -> str:
     seller = get_niche("seller")
     line = _add_friend_url(s.line_bot_id)
     contact = " · ".join(_contact_items(s))
-    contact_list = "".join(f"<li>{c}</li>" for c in _contact_items(s)) or f'<li>LINE <a href="{line}">{escape(s.line_bot_id)}</a></li>'
+    contact_list = "".join(f"<li>{c}</li>" for c in _contact_items(s)) or f'<li>LINE: <a href="{line}">{escape(s.line_bot_id)}</a></li>'
     ai = " และ ".join(escape(x) for x in _ai_processors(s))
     who = (f"Nutlab ดำเนินการโดย {escape(s.owner_name)} ผู้เขียนและดูแลระบบทั้งหมดเอง" if s.owner_name
            else "Nutlab เขียนและดูแลระบบทั้งหมดเอง")
-    spec = "".join(f"<div><dt>{escape(h)}</dt><dd>{escape(t)}</dd></div>" for h, t in ANSWER_PARTS)
-    trial = f"ทดลองฟรี {s.trial_days} วัน"
     return f"""<!doctype html>
 <html lang="th"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nutlab | ผู้ช่วยขายของในแชต LINE</title>
-<meta name="description" content="ส่งรูปหรือรายละเอียดสินค้าในแชต LINE แล้วได้ชื่อสินค้า แคปชันขาย สคริปต์คลิป และแฮชแท็กกลับมา {trial} สมาชิก {s.monthly_price_thb:,} บาท / 30 วัน">
-<meta name="theme-color" content="#08070c">
+<meta name="description" content="Nutlab ทำบอทและระบบเล็ก ๆ ที่ทำงานในแชต LINE: {escape(seller.brand)} ประกาศอสังหา AI และครัวอร่อยสั่งง่าย">
+<meta name="theme-color" content="#07060b">
 <style>
-:root {{ --bg: #08070c; --surface: #121019; --line: rgba(255,255,255,.1); --line-strong: rgba(255,255,255,.24);
-  --ink: #f2eff7; --muted: #b6b0c6; --faint: #938da4; --link: #9dbcff;
-  --action: #9dbcff; --action-hi: #b7ceff; --action-ink: #080a18;
+:root {{ --ink: #eeeaf6; --muted: #aaa4bd; --faint: #8a8499; --pink: #ff2bd6; --blue-ink: #8fb4ff;
   --sans: "IBM Plex Sans Thai", "Noto Sans Thai", "Thonburi", "Leelawadee UI", "Sarabun", system-ui, sans-serif; }}
 {STYLE}</style></head>
 <body>
-<a class="skip" href="#main">ข้ามไปเนื้อหา</a>
-<div class="room" aria-hidden="true"></div>
-<header class="bar"><div class="wrap"><nav aria-label="เมนูหลัก">
-  <a class="mark" href="/">Nutlab</a>
-  <span class="links"><a href="#how">วิธีใช้</a><a href="#service">ราคา</a><a href="#more">เครื่องมืออื่น</a><a href="#contact">ติดต่อ</a>
-    <a href="/checkout">สมัครสมาชิก</a><a class="btn small" href="{line}">{trial}</a></span>
+<header class="bar"><div class="wrap"><nav>
+  <a class="mark" href="/">Nut<i>lab</i></a>
+  <span class="links"><a href="#products">ผลงาน</a><a href="#service">ราคาและรายละเอียด</a><a href="/refund">การคืนเงิน</a><a href="#contact">ติดต่อ</a>
+    <a class="pill small" href="/checkout">สมัครสมาชิก</a></span>
 </nav></div></header>
 
-<main id="main">
+<main>
 <section class="wrap hero">
   <div>
-    <h1>ผู้ช่วยขายของ<br><span class="nw">ที่ทำงานในแชต LINE</span></h1>
-    <p class="lede">ส่งรูปหรือรายละเอียดสินค้าให้ {escape(seller.brand)} แล้วได้ชื่อสินค้า แคปชันขาย สคริปต์คลิป และแฮชแท็กกลับมาในแชตเดียว</p>
-    <div class="acts">
-      <a class="btn lit" href="{line}">{trial}</a>
-      <a class="go" href="#service">ดูราคาและเงื่อนไข</a>
+    <p class="kicker">Nutlab · เครื่องมือขายของที่อยู่ในแชต LINE</p>
+    <h1>ผู้ช่วยขายของ<br>ที่อยู่ใน<em>แชต LINE</em><br>ของคุณ</h1>
+    <p class="lede">Nutlab ทำบอทและระบบเล็ก ๆ ให้แม่ค้าออนไลน์ นายหน้าอสังหา และร้านอาหาร
+      ส่งข้อความเดียวในแชต แล้วได้งานกลับมาพร้อมใช้</p>
+    <div class="cta">
+      <a class="pill" href="{line}">ลองแคปชันขายดี AI ฟรี {s.trial_days} วัน</a>
+      <a class="textlink" href="/checkout">สมัครสมาชิก {s.monthly_price_thb:,} บาท / 30 วัน</a>
     </div>
-    <p class="fact">ใช้ผ่าน LINE {escape(s.line_bot_id)} ไม่ต้องใช้บัตรตอนทดลอง</p>
+    <p class="terms-line">ไม่ตัดเงินอัตโนมัติ · จ่ายด้วย QR PromptPay · <a href="/refund">นโยบายยกเลิกและคืนเงิน</a></p>
   </div>
   {_stage(s)}
 </section>
 
-<section class="wrap sec" id="how">
-  <div class="sec-head"><h2>เริ่มใช้ได้ในแชตที่คุณเปิดอยู่แล้ว</h2></div>
-  <ol class="steps">
-    <li><h3>เพิ่มเพื่อน LINE</h3><p>ทดลองใช้ฟรี {s.trial_days} วันเริ่มทันที ใช้ได้วันละ {DAILY_LIMIT['trial']} ครั้ง</p></li>
-    <li><h3>ส่งรูปหรือพิมพ์รายละเอียดสินค้า</h3><p>เช่น "{escape(seller.example)}"</p></li>
-    <li><h3>ตรวจทานแล้วนำไปโพสต์</h3><p>บอทตอบกลับในแชต ปกติภายใน 1 นาที ก๊อปไปวางใน Shopee, Lazada หรือ TikTok Shop ได้เลย</p></li>
-  </ol>
-</section>
-
-<section class="wrap sec" id="answer">
-  <div class="sec-head"><h2>คำตอบหนึ่งครั้งมีอะไรบ้าง</h2></div>
-  <div class="answer">
-    {_reply()}
-    <div>
-      <dl class="spec">{spec}</dl>
-      <p class="rule">ถ้าข้อมูลไม่พอ เช่น ไม่ได้บอกราคา บอทจะเว้น [ใส่ราคา] ไว้ให้คุณเติมเองแทนการเดา
-        และจะไม่เขียนสรรพคุณที่ตรวจสอบไม่ได้</p>
-    </div>
-  </div>
+<section class="wrap sec" id="products">
+  <div class="sec-head"><h2>ที่ Nutlab ทำอยู่ตอนนี้</h2><p>ทั้งสามตัวทำงานผ่าน LINE ที่ลูกค้าใช้อยู่แล้ว และเริ่มจากทดลองใช้ฟรีได้ทุกตัว</p></div>
+  <div class="prods">{_products(s)}</div>
 </section>
 
 <section class="wrap sec" id="service">
-  <div class="sec-head"><h2>ราคาสมาชิก {escape(seller.brand)}</h2>
-    <p>ทดลองใช้ฟรี {s.trial_days} วันก่อน แล้วค่อยสมัครเมื่อพอใจ</p></div>
+  <div class="sec-head"><h2>สมัครสมาชิก {escape(seller.brand)}</h2><p>บริการที่ชำระเงินบนเว็บนี้ได้ รายละเอียดทั้งหมดอยู่ในส่วนนี้</p></div>
   <div class="offer">
-    <div class="surface">
-      <h3>สมาชิก 30 วัน</h3>
-      <p class="price">{s.monthly_price_thb:,}<small>บาท / 30 วัน</small></p>
+    <div class="panel lit">
+      <span class="muted">สมาชิก 30 วัน</span>
+      <div class="price">{s.monthly_price_thb:,}<small>บาท / 30 วัน</small></div>
       <ul class="ticks">
         <li>ใช้ได้สูงสุดวันละ {DAILY_LIMIT['paid']} ครั้ง</li>
+        <li>ทดลองใช้ฟรี {s.trial_days} วันก่อน (วันละ {DAILY_LIMIT['trial']} ครั้ง) ไม่ต้องใช้บัตร</li>
         <li>จ่ายบนเว็บนี้ด้วย QR PromptPay ผ่าน Omise หรือพิมพ์ "สมัคร" ใน LINE</li>
         <li>ไม่ต่ออายุและไม่ตัดเงินอัตโนมัติ</li>
       </ul>
-      <div class="acts"><a class="btn" href="/checkout">สมัครสมาชิก</a><a class="go" href="{line}">{trial}ก่อน</a></div>
+      <div class="cta"><a class="pill" href="/checkout">ไปที่ตะกร้า ชำระเงินบนเว็บ</a><a class="textlink" href="/caption">หน้าบริการเต็ม</a></div>
     </div>
-    <div class="surface policy">
+    <div class="panel">
       <h3>ยกเลิกและคืนเงิน</h3>
       <ul class="ticks">
         <li>ยกเลิกได้ทุกเมื่อ เพียงไม่ชำระรอบถัดไป ไม่มีค่าธรรมเนียมยกเลิก</li>
         <li>บริการใช้งานไม่ได้ตามที่ระบุ แจ้งภายใน 7 วันหลังชำระเงิน หากแก้ไขไม่ได้ภายใน 48 ชั่วโมง คืนเงินเต็มจำนวน</li>
         <li>ชำระเงินแล้วแต่ไม่ได้รับสิทธิ์ เปิดสิทธิ์ให้ภายใน 24 ชั่วโมง หากทำไม่ได้ คืนเงินเต็มจำนวน</li>
       </ul>
-      <a href="/refund">อ่านนโยบายยกเลิกและคืนเงินฉบับเต็ม</a>
+      <a class="textlink" href="/refund">อ่านนโยบายยกเลิกและคืนเงินฉบับเต็ม</a>
     </div>
   </div>
-  <p class="fine">การชำระเงินบนเว็บนี้ใช้กับสมาชิก {escape(seller.brand)} เท่านั้น บริการอื่นของ Nutlab แจ้งราคาและวิธีชำระในหน้าของบริการนั้น</p>
+  <div class="panel table-wrap">{service_table(s)}</div>
+  <p class="fine">การชำระเงินบนเว็บนี้ใช้กับสมาชิก {escape(seller.brand)} เท่านั้น บริการอื่นของ Nutlab แจ้งราคาและวิธีชำระในหน้าของบริการนั้น
+    เนื้อหาที่ได้จาก AI อาจมีข้อผิดพลาด กรุณาตรวจทานก่อนเผยแพร่ทุกครั้ง</p>
 </section>
 
-<section class="wrap sec" id="detail">
-  <div class="sec-head"><h2>รายละเอียดบริการ</h2><p>สิ่งที่คุณได้รับเมื่อเป็นสมาชิก และสิ่งที่ไม่รวมอยู่ในบริการ</p></div>
-  <div class="table-wrap">{service_table(s)}</div>
-</section>
-
-<section class="wrap sec" id="more">
-  <div class="sec-head"><h2>เครื่องมืออื่นจาก Nutlab</h2><p>ทำงานผ่าน LINE เหมือนกัน แต่ละตัวมีหน้าและราคาของตัวเอง</p></div>
-  {_others()}
-</section>
-
-<section class="wrap sec" id="about">
-  <div class="letter">
-    <h2>เบื้องหลัง Nutlab</h2>
-    <p>{who} ตั้งแต่บอท LINE หน้าเว็บ ไปจนถึงหน้ารับชำระเงิน</p>
-    <p>{escape(seller.brand)} ใช้ AI ของ {ai} ผ่านบัญชีของ Nutlab เอง ข้อความและรูปที่คุณส่งให้บอทไม่ถูกบันทึกเก็บไว้ในระบบของเรา
-      อ่านรายละเอียดได้ใน<a href="/privacy">นโยบายความเป็นส่วนตัว</a></p>
-    <p>เนื้อหาที่ได้จาก AI อาจมีข้อผิดพลาด กรุณาตรวจทานราคา ขนาด และรายละเอียดสินค้าก่อนเผยแพร่ทุกครั้ง</p>
-  </div>
-</section>
-
-<section class="close" id="contact">
-  <div class="wrap">
-    <h2>ลองกับสินค้าชิ้นต่อไปของคุณ</h2>
-    <div class="acts"><a class="btn lit" href="{line}">{trial}</a><a class="go" href="/checkout">สมัครสมาชิก {s.monthly_price_thb:,} บาท / 30 วัน</a></div>
-    <ul class="contact">{contact_list}</ul>
+<section class="wrap sec" id="contact">
+  <div class="lab">
+    <div class="panel"><h2>เบื้องหลัง Nutlab</h2>
+      <p>{who} ตั้งแต่บอท LINE หน้าเว็บ ไปจนถึงหน้ารับชำระเงิน
+        {escape(seller.brand)} ใช้ AI ของ {ai} ผ่านบัญชีของ Nutlab เอง ข้อความและรูปที่คุณส่งให้บอทไม่ถูกบันทึกเก็บไว้ในระบบของเรา
+        อ่านรายละเอียดได้ใน<a href="/privacy">นโยบายความเป็นส่วนตัว</a></p></div>
+    <div class="panel contact"><h3>ติดต่อเรา</h3><ul>{contact_list}</ul></div>
   </div>
 </section>
 </main>

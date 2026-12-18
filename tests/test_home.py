@@ -41,19 +41,3 @@ def test_homepage_without_owner_or_contact_still_reads():
     page = home.page(make(line_bot_id="@x"))
     assert "Nutlab เขียนและดูแลระบบทั้งหมดเอง" in page and "ผู้ให้บริการ AI ภายนอก" in page
     assert 'href="https://line.me/R/ti/p/@x"' in page
-
-
-def test_answer_parts_match_the_bot_prompt():
-    # The homepage spells out what one answer holds; keep it in step with what the bot is told to write.
-    from app.niches import SELLER_PROMPT
-    for needle in ("100 ตัวอักษร", "4–6 บรรทัด", "15–30 วินาที", "10–15 แท็ก", "[ใส่ราคา]"):
-        assert needle in SELLER_PROMPT
-    text = " ".join(t for _, t in home.ANSWER_PARTS)
-    for needle in ("100 ตัวอักษร", "4–6 บรรทัด", "15–30 วินาที", "10–15 แท็ก"):
-        assert needle in text
-
-
-def test_homepage_motion_runs_once_and_respects_reduced_motion():
-    page = home.page(make(line_bot_id="@x"))
-    assert "prefers-reduced-motion: no-preference" in page and "infinite" not in page
-    assert "ภาพตัวอย่าง" in page  # sample screens are labelled as samples

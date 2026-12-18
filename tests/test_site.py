@@ -77,7 +77,7 @@ def test_site_shows_niche_texts_without_chat_emoji_and_summarises_refunds():
 def test_nutlab_homepage_on_its_own_domain_keeps_what_omise_checks():
     c = client_for(line_bot_id="@543tmnev", business_name="Nutlab AI Tools", owner_name="สมชาย <ใจดี>")
     home = c.get("/", headers={"host": "nutlab.in.th"})
-    assert home.status_code == 200 and "เครื่องมืออื่นจาก Nutlab" in home.text
+    assert home.status_code == 200 and "ที่ Nutlab ทำอยู่ตอนนี้" in home.text
     for link in ('href="/caption"', 'href="/checkout"', 'href="/refund"', 'href="/terms"', 'href="/privacy"'):
         assert link in home.text
     assert 'id="service"' in home.text and "299 บาท" in home.text and "ทดลองใช้ฟรี 7 วัน" in home.text
