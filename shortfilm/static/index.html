@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>สตูดิโอหนังสั้น AI</title>
+<meta name="claude:search" content="Prototype web page for an AI short film service: a customer types a film idea in Thai and gets back a script and a shot list laid out like a storyboard, with cost and price per film. Red header band, white page, film-frame cards for each shot. Also called an AI video storyboard generator or short film maker.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Kanit:wght@500;700&family=Sarabun:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#f2f2f2);--mute:light-dark(#5b5b5b,#a9a9a9);--line:light-dark(#dedede,#2c2c2c);--red:#e4002b;--panel:light-dark(#f4f4f4,#181818);--hi:#ffcf00}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Sarabun,"Noto Sans Thai",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.num{font-family:Kanit,Sarabun,system-ui,sans-serif;line-height:1.1;margin:0}
+a{color:inherit}
+header{background:var(--red);color:#fff;padding:20px 16px 26px}
+.wrap{max-width:1240px;margin:0 auto}
+.brand{font:500 15px Kanit,sans-serif;opacity:.9;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.brand a{color:#fff}
+header h1{font-size:clamp(30px,5vw,48px);font-weight:700;margin-top:14px}
+header p{margin:8px 0 0;max-width:62ch;font-size:17px}
+.steps{display:flex;flex-wrap:wrap;gap:6px;margin-top:16px;padding:0;list-style:none;font-size:14px}
+.steps li{background:rgba(0,0,0,.22);padding:4px 10px;border-radius:99px}
+main{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:28px;padding:24px 16px 48px}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
+form{position:sticky;top:16px;align-self:start;display:grid;gap:14px}
+@media(max-width:860px){form{position:static}}
+label{font-weight:600;display:grid;gap:6px}
+textarea,select{font:16px Sarabun,sans-serif;color:var(--ink);background:var(--panel);border:2px solid var(--line);border-radius:10px;padding:10px 12px;width:100%}
+textarea{min-height:150px;resize:vertical}
+textarea:focus,select:focus,button:focus-visible{outline:3px solid var(--hi);outline-offset:1px;border-color:var(--ink)}
+.row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.row label{font-size:14px}
+button{font:600 17px Kanit,sans-serif;min-height:48px;border-radius:10px;border:0;cursor:pointer;padding:0 18px}
+.go{background:var(--red);color:#fff}
+.go:disabled{opacity:.6;cursor:wait}
+.film{background:var(--ink);color:var(--bg);width:100%}
+.film:disabled{background:var(--line);color:var(--mute);cursor:not-allowed}
+.hint{font-size:14px;color:var(--mute);margin:0}
+.err{background:light-dark(#fff0f2,#2a0d12);border-left:4px solid var(--red);padding:10px 14px;border-radius:6px;font-size:15px}
+.err:empty{display:none}
+.mode{display:inline-block;background:var(--hi);color:#111;font-size:13px;font-weight:600;padding:2px 10px;border-radius:99px}
+.money{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;background:var(--line);border-radius:12px;overflow:hidden}
+.money div{background:var(--panel);padding:12px}
+.money .num{font-size:clamp(24px,3.6vw,34px);font-weight:700}
+.money .num.red{color:var(--red)}
+.money small{display:block;font-size:13px;color:var(--mute)}
+.board h2{font-size:clamp(28px,4vw,40px);font-weight:700}
+.logline{font-size:18px;margin:8px 0 12px;max-width:70ch}
+.cast{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 18px;padding:0;list-style:none}
+.cast li{border:2px solid var(--ink);border-radius:99px;padding:2px 12px;font-size:14px}
+.shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px;padding:0;margin:0;list-style:none}
+.shot{background:#111;color:#f2f2f2;border-radius:6px;padding:16px 18px;position:relative;
+ background-image:radial-gradient(circle,var(--bg) 3px,transparent 3.5px),radial-gradient(circle,var(--bg) 3px,transparent 3.5px);
+ background-size:14px 14px;background-position:3px 2px,calc(100% - 3px) 2px;background-repeat:repeat-y;padding-inline:26px}
+.shot .top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.shot .num{font-size:36px;color:var(--hi)}
+.shot .t{font-size:13px;color:#bbb}
+.shot p{margin:6px 0}
+.shot .say{color:var(--hi);font-weight:600}
+.shot .cam{font-size:13px;color:#bbb}
+.shot details{font-size:13px;color:#ccc;margin-top:6px}
+.shot summary{cursor:pointer;min-height:28px}
+.status{margin-top:16px}
+.bar{height:10px;background:var(--line);border-radius:99px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--red);width:0}
+video{width:100%;max-height:70vh;background:#000;border-radius:8px;margin-top:12px}
+footer{border-top:4px solid var(--ink);padding:18px 16px 40px;font-size:14px;color:var(--mute)}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <div class="brand"><span>Nut Lab · ต้นแบบบริการหนังสั้น AI</span><a href="plan.html">แผนระบบและต้นทุน</a></div>
+  <h1>เล่าไอเดียมา เดี๋ยว AI เขียนบทหนังสั้นให้</h1>
+  <p>พิมพ์เรื่องที่อยากได้เป็นภาษาไทย ระบบจะแตกเป็นบทและช็อตละ 5 วินาที พร้อมคำบรรยาย แล้วจึงสร้างวิดีโอจริงหลังชำระเงิน</p>
+  <ol class="steps"><li>1 เขียนไอเดีย</li><li>2 ได้บทฟรี</li><li>3 ชำระเงิน</li><li>4 AI สร้างคลิปทีละช็อต</li><li>5 ตัดต่อ ใส่เสียงพากย์และซับ</li><li>6 ส่งไฟล์ทาง LINE</li></ol>
+ </div>
+</header>
+<main class="wrap">
+ <form id="f">
+  <span class="mode" id="mode">กำลังโหลด</span>
+  <label>ไอเดียหนังของคุณ
+   <textarea id="idea" maxlength="1500" placeholder="เช่น หนุ่มขับรถส่งของตกหลุมรักสาวร้านกาแฟที่เขาส่งของให้ทุกเช้า"></textarea>
+  </label>
+  <div class="row">
+   <label>ความยาว<select id="len"><option value="30">30 วินาที</option><option value="60" selected>1 นาที</option><option value="90">1 นาทีครึ่ง</option></select></label>
+   <label>แนว<select id="style"><option value="drama">ดราม่า</option><option value="comedy">ตลก</option><option value="romance">โรแมนติก</option><option value="horror">ลึกลับ</option><option value="product">โฆษณาสินค้า</option><option value="mv">MV</option></select></label>
+   <label>จอ<select id="aspect"><option value="9:16">แนวตั้ง</option><option value="16:9">แนวนอน</option></select></label>
+  </div>
+  <button class="go" id="go" type="submit">เขียนบทให้หน่อย</button>
+  <div class="err" id="err" role="alert"></div>
+  <p class="hint">ไม่รับ: ภาพทางเพศ เนื้อหาเกี่ยวกับเด็กในทางไม่เหมาะสม หน้าตาหรือเสียงของคนจริงและดารา ตัวละครหรือแบรนด์ที่มีลิขสิทธิ์ และสถาบันฯ</p>
+  <div class="money" id="money" hidden>
+   <div><small>ราคาขาย</small><span class="num red" id="price"></span></div>
+   <div><small>ต้นทุนโดยประมาณ</small><span class="num" id="cost"></span></div>
+   <div><small>กำไรต่อเรื่อง</small><span class="num" id="profit"></span></div>
+  </div>
+  <p class="hint" id="moneynote" hidden></p>
+  <button class="film" id="film" type="button" disabled>สร้างวิดีโอจากบทนี้</button>
+  <p class="hint" id="filmnote"></p>
+ </form>
+ <section class="board" id="board" aria-live="polite"></section>
+</main>
+<footer><div class="wrap">ต้นแบบเพื่อทดลองเท่านั้น ราคาโมเดลอ่านจากหน้าราคาทางการวันที่ 18 ธ.ค. 2569 และใช้อัตรา 35 บาทต่อดอลลาร์ ตัวเลขจริงเปลี่ยนได้</div></footer>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const PRICE = {30: 299, 60: 549, 90: 799};
+const C = {usd: 0.084, retry: 1.3, fixed: 0.10, fx: 35, card: 0.03, pay: 0.02};
+let RULES = [], API = false, SAMPLE = null, current = null;
+
+const est = len => {
+  const cost = (len * C.usd * C.retry + C.fixed) * C.fx * (1 + C.card);
+  const price = PRICE[len] || Math.round(cost * 2.2);
+  const net = price * (1 - C.pay);
+  return {cost_thb: Math.round(cost), price_thb: price, profit_thb: Math.round(net - cost), margin_pct: Math.round((net - cost) / price * 100), model_label: 'Kling 3.0 Standard ผ่าน fal'};
+};
+const norm = t => t.normalize('NFC').toLowerCase().replace(/[\s.\-_*·•|/\\]+/g, '');
+const check = text => {
+  if (!text.trim()) return ['กรุณาพิมพ์ไอเดียหนังก่อน'];
+  const n = norm(text), hits = RULES.filter(r => r.all_of
+    ? r.all_of.every(g => g.some(w => n.includes(norm(w))))
+    : (r.any_of || []).some(w => n.includes(norm(w))));
+  const ids = hits.map(r => r.id);
+  return hits.filter(r => !(r.id === 'sexual' && ids.includes('minor_sexual'))).map(r => r.message);
+};
+const STY = {drama:'drama', comedy:'comedy', romance:'romance', horror:'mystery', product:'product commercial', mv:'music video'};
+const demo = (idea, len, style, aspect) => {
+  const n = Math.max(1, len / 5), look = 'a Thai person in their twenties, short black hair, white shirt, warm natural look';
+  const beats = [
+    ['เปิดเรื่อง: เห็นโลกของตัวเอกในวันธรรมดา', 'wide establishing shot, slow push in', 'เรื่องนี้เริ่มต้นในวันธรรมดาวันหนึ่ง'],
+    ['ตัวเอกเจอเหตุการณ์ที่ทำให้ชีวิตเปลี่ยน', 'medium shot, handheld', ''],
+    ['ความขัดแย้งเริ่มชัดขึ้น', 'close-up on the face, shallow depth of field', 'แต่ทุกอย่างไม่ง่ายอย่างที่คิด'],
+    ['ตัวเอกตัดสินใจครั้งสำคัญ', 'low angle, slow dolly', ''],
+    ['จุดสูงสุดของเรื่อง', 'dynamic tracking shot', 'นี่คือช่วงเวลาที่จะไม่มีวันลืม'],
+    ['ตอนจบ: ผลของการตัดสินใจ', 'wide shot at golden hour, slow pull back', 'และนี่คือเรื่องของเรา']];
+  const shots = Array.from({length: n}, (_, i) => {
+    const [scene, camera, say] = beats[Math.min(Math.floor(i * beats.length / n), beats.length - 1)];
+    return {no: i + 1, seconds: 5, scene_th: `${scene} (${idea.slice(0, 60)})`, camera,
+      visual_prompt_en: `Cinematic ${STY[style] || 'drama'} short film shot in Thailand, ${look}, ${camera}, natural light, no text on screen. Story beat ${i + 1} of ${n}.`,
+      narration_th: (i === 0 || i === n - 1 || i % 3 === 2) ? say : '', sound: 'เสียงบรรยากาศ'};
+  });
+  return {title: 'บทตัวอย่างจากแม่แบบ', logline: idea, characters: [{name: 'ตัวเอก', look_en: look}], shots, music: 'เปียโนเบา ๆ', aspect, length_sec: n * 5, demo: true};
+};
+
+const tc = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+const render = (script, e) => {
+  current = script;
+  let t = 0;
+  $('board').innerHTML = `
+    ${script.demo ? '<p class="mode">บทตัวอย่างจากแม่แบบ ยังไม่ได้ใช้ AI จริง (บทจริงจะเขียนตามไอเดียของคุณ)</p>' : ''}
+    <h2>${esc(script.title)}</h2>
+    <p class="logline">${esc(script.logline)}</p>
+    <ul class="cast">${(script.characters || []).map(c => `<li>${esc(c.name)}</li>`).join('')}<li>เพลง: ${esc(script.music)}</li></ul>
+    <ol class="shots">${script.shots.map(s => { const a = t; t += s.seconds; return `
+      <li class="shot"><div class="top"><span class="num">${s.no}</span><span class="t">${tc(a)} ถึง ${tc(t)}</span></div>
+      <p>${esc(s.scene_th)}</p>
+      ${s.narration_th ? `<p class="say">“${esc(s.narration_th)}”</p>` : ''}
+      <p class="cam">กล้อง: ${esc(s.camera)}${s.sound ? ` · เสียง: ${esc(s.sound)}` : ''}</p>
+      <details><summary>คำสั่งภาพสำหรับโมเดล</summary>${esc(s.visual_prompt_en)}</details></li>`; }).join('')}</ol>
+    <div class="status" id="status"></div>`;
+  $('money').hidden = false; $('moneynote').hidden = false;
+  $('price').textContent = `${e.price_thb} บ.`;
+  $('cost').textContent = `${e.cost_thb} บ.`;
+  $('profit').textContent = `${e.profit_thb} บ.`;
+  $('moneynote').textContent = `ต้นทุนคิดจาก ${e.model_label} ช็อตละ 5 วินาที เผื่อสร้างใหม่ 30% รวมค่าเขียนบท เสียงพากย์ และค่าธรรมเนียม กำไร ${e.margin_pct}% ของราคาขาย`;
+  $('film').disabled = !(API && current.script_id);
+  $('filmnote').textContent = API ? (current.script_id ? 'เวอร์ชันทดสอบ: ยังไม่เก็บเงิน และถ้ายังไม่ตั้งค่าโมเดลจริง จะได้คลิปสีพื้นแทนภาพ' : '')
+                                  : 'หน้านี้เป็นตัวอย่าง ยังไม่ต่อระบบสร้างวิดีโอจริง';
+};
+
+const showErr = list => { $('err').innerHTML = list.map(esc).join('<br>'); };
+
+$('f').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const idea = $('idea').value, len = +$('len').value, style = $('style').value, aspect = $('aspect').value;
+  const bad = check(idea);
+  if (bad.length) { showErr(bad); return; }
+  showErr([]);
+  $('go').disabled = true; $('go').textContent = 'กำลังเขียนบท…';
+  try {
+    if (API) {
+      const r = await fetch('api/script', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({idea, length_sec: len, style, aspect})});
+      const d = await r.json();
+      if (!d.ok) { showErr(d.reasons || ['เขียนบทไม่สำเร็จ']); return; }
+      d.script.script_id = d.script_id;
+      render(d.script, d.estimate);
+    } else if (SAMPLE && idea.trim() === SAMPLE.idea && len === SAMPLE.length_sec) {
+      render(SAMPLE.script, est(len));
+    } else {
+      render(demo(idea.trim(), len, style, aspect), est(len));
+    }
+    $('board').scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start'});
+  } catch { showErr(['ต่อระบบไม่ได้ ลองใหม่อีกครั้งนะคะ']); }
+  finally { $('go').disabled = false; $('go').textContent = 'เขียนบทให้หน่อย'; }
+});
+
+$('film').addEventListener('click', async () => {
+  if (!current?.script_id) return;
+  $('film').disabled = true;
+  const r = await fetch('api/films', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({script_id: current.script_id})});
+  const d = await r.json();
+  if (!d.ok) { showErr(d.reasons || ['เริ่มสร้างวิดีโอไม่ได้']); $('film').disabled = false; return; }
+  const poll = async () => {
+    const f = await (await fetch(`api/films/${d.film_id}`)).json();
+    const p = f.progress || {done: 0, total: 1};
+    $('status').innerHTML = `<p>สถานะ: ${esc({rendering: 'กำลังสร้างคลิป', stitching: 'กำลังตัดต่อ', done: 'เสร็จแล้ว', failed: 'ไม่สำเร็จ'}[f.status] || f.status)} (${p.done}/${p.total} ช็อต)</p><div class="bar"><i style="width:${Math.round(p.done / p.total * 100)}%"></i></div>`;
+    if (f.status === 'done') $('status').insertAdjacentHTML('beforeend', `<video controls playsinline src="api/films/${d.film_id}/video"></video>`);
+    else if (f.status === 'failed') $('status').insertAdjacentHTML('beforeend', `<p class="err">${esc(f.error)} ระบบจะคืนเงินให้อัตโนมัติ</p>`);
+    else setTimeout(poll, 3000);
+  };
+  poll();
+});
+
+(async () => {
+  try { RULES = (await (await fetch('moderation_rules.json')).json()).categories; } catch {}
+  try { const r = await fetch('api/health'); API = r.ok && (await r.json()).ok === true; } catch { API = false; }
+  try { SAMPLE = await (await fetch('sample_script.json')).json(); } catch {}
+  $('mode').textContent = API ? 'เชื่อมระบบแล้ว' : 'หน้าตัวอย่าง (ยังไม่ต่อ AI)';
+  if (SAMPLE && !$('idea').value) {
+    $('idea').value = SAMPLE.idea; $('len').value = String(SAMPLE.length_sec);
+    $('style').value = SAMPLE.style; $('aspect').value = SAMPLE.aspect;
+    render(SAMPLE.script, est(SAMPLE.length_sec));
+    $('board').insertAdjacentHTML('afterbegin', '<p class="mode">ตัวอย่างบทที่ AI ควรเขียนได้ ลองแก้ไอเดียแล้วกดเขียนบท</p>');
+  }
+})();
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
