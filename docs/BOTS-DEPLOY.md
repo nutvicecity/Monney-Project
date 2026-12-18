@@ -33,4 +33,4 @@
 1. ตั้ง A record ที่ THNIC: `caption`, `baan` และ `@` ชี้ไปที่ IP เครื่อง (ค่าเดียวกับ secret `BOTS_HOST`)
 2. รัน **Deploy bots** ติ๊ก `send_env` (ติ๊ก `live` ด้วยถ้าบอทรันจริงบนเครื่องนี้อยู่แล้ว) ชื่อที่ DNS ยังไม่ชี้มาจะถูกข้ามพร้อมคำเตือน ชื่อ sslip.io เดิมยังใช้ได้ตลอด
 3. เปิด `https://caption.nutlab.in.th/health` แล้วย้าย Webhook: LINE `/callback` ของแต่ละบอท และ Omise `/webhooks/omise` ไปชื่อใหม่
-ที่อยู่บนหน้าเว็บมาจาก `BUSINESS_ADDRESS` ใน `BOTS_ENV_SELLER` / `BOTS_ENV_REALESTATE`
+ที่อยู่บนหน้าเว็บมาจาก `BUSINESS_ADDRESS` และชื่อ-นามสกุลเจ้าของมาจาก `OWNER_NAME` ใน `BOTS_ENV_SELLER` / `BOTS_ENV_REALESTATE` (หรือ `BOTS_ENV_SELLER_EXTRA`)

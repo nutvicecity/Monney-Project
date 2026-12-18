@@ -11,6 +11,9 @@ from .omise import OmiseClient, OmiseError, qr_uri
 
 log = logging.getLogger(__name__)
 
+# Stored as line_user_id for charges made on the website, before any LINE user is known.
+WEB_ORDER = ""
+
 # An unpaid QR is reused for this long, so typing "สมัคร" repeatedly doesn't create new charges.
 REUSE_PENDING_MINUTES = 60
 
@@ -59,6 +62,35 @@ class PaymentService:
             messages.append({"type": "image", "originalContentUrl": url, "previewImageUrl": url})
         return messages
 
+    async def web_checkout(self, months: int) -> str | None:
+        """Create a PromptPay charge for an order placed on the website (no LINE user yet).
+        Returns the token of its /pay page, or None if Omise is unavailable. After payment the
+        page shows a code; the customer sends it to the bot to get the paid days."""
+        amount = self.s.monthly_price_thb * months
+        token = secrets.token_urlsafe(16)
+        try:
+            omise_charge = await self.omise.create_promptpay_charge(
+                amount, {"source": "web", "months": str(months), "token": token}
+            )
+        except OmiseError:
+            log.exception("Could not create Omise charge for a web order")
+            return None
+        self.db.add_charge(omise_charge["id"], token, WEB_ORDER, amount, months, qr_uri(omise_charge))
+        return token
+
+    async def redeem(self, user_id: str, code: str) -> str:
+        """A LINE user sent a web-order code: give them its paid days. Returns the reply text."""
+        result, end = self.db.redeem_web_code(user_id, code, self.s.trial_days)
+        if result == "ok":
+            await growth.reward_referrer(self.db, self.line, self.s, user_id)
+            until = f" ใช้งานได้ถึง {end.astimezone():%d/%m/%Y}" if end else ""
+            return f"✅ เปิดสิทธิ์จากคำสั่งซื้อบนเว็บแล้ว{until} ขอบคุณค่ะ 🙏\nส่งรูปหรือรายละเอียดมาได้เลยค่ะ"
+        if result == "mine":
+            return "โค้ดนี้เปิดสิทธิ์ให้บัญชีนี้ไปแล้วค่ะ พิมพ์ \"สถานะ\" เพื่อดูวันหมดอายุได้เลย"
+        if result == "used":
+            return "โค้ดนี้ถูกใช้กับบัญชี LINE อื่นไปแล้วค่ะ ถ้าไม่ได้ใช้เอง ติดต่อเราได้ตามช่องทางบนหน้าเว็บ"
+        return "ไม่พบโค้ดนี้ค่ะ ลองตรวจตัวอักษรอีกครั้ง หรือเปิดหน้าคำสั่งซื้อบนเว็บเพื่อดูโค้ดค่ะ"
+
     async def handle_webhook(self, event: dict) -> str:
         """Process an Omise webhook event. Returns a short status for logging/tests.
 
@@ -85,12 +117,19 @@ class PaymentService:
             return "pending"
 
         metadata = charge.get("metadata") or {}
+        web = local["line_user_id"] == WEB_ORDER
+        owner_ok = (metadata.get("token") == local["token"] if web
+                    else metadata.get("line_user_id") == local["line_user_id"])
         if (charge.get("amount") != local["amount_thb"] * 100
                 or str(charge.get("currency", "")).lower() != "thb"
-                or metadata.get("line_user_id") != local["line_user_id"]):
+                or not owner_ok):
             log.error("Charge %s does not match local record; not activating", charge_id)
             self.db.set_charge_status(charge_id, "mismatch")
             return "mismatch"
+
+        if web:
+            self.db.complete_web_charge(charge_id)   # the /pay page now shows the code
+            return "web_paid"
 
         end = self.db.add_paid_months(
             local["line_user_id"], local["months"], local["amount_thb"],

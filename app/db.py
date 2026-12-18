@@ -48,6 +48,15 @@ CREATE TABLE IF NOT EXISTS partners (
     commission_pct INTEGER NOT NULL,
     created_at     TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS web_codes (
+    code           TEXT PRIMARY KEY,       -- shown on the website after a web checkout is paid
+    charge_id      TEXT NOT NULL UNIQUE,   -- the Omise charge that paid for it
+    amount_thb     INTEGER NOT NULL,
+    months         INTEGER NOT NULL,
+    created_at     TEXT NOT NULL,
+    redeemed_by    TEXT,                   -- LINE user who sent the code to the bot
+    redeemed_at    TEXT
+);
 CREATE TABLE IF NOT EXISTS slips (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
     line_user_id   TEXT NOT NULL,
@@ -56,6 +65,11 @@ CREATE TABLE IF NOT EXISTS slips (
     resolved       INTEGER NOT NULL DEFAULT 0
 );
 """
+
+
+# Web-order codes: no 0/O/1/I so they can be read off a screen and typed without mistakes.
+WEB_CODE_PREFIX = "PAY"
+WEB_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 
 def now() -> datetime:
@@ -224,6 +238,52 @@ class Database:
                 (user_id, since),
             ).fetchone()
         return dict(row) if row else None
+
+    # ---- web checkout: paid on the website, then linked to a LINE user by a code ------
+    def web_code_for_charge(self, charge_id: str) -> str | None:
+        with self._lock:
+            row = self._conn.execute("SELECT code FROM web_codes WHERE charge_id = ?", (charge_id,)).fetchone()
+        return row["code"] if row else None
+
+    def complete_web_charge(self, charge_id: str) -> str:
+        """Mark a paid web charge successful and return its redeem code (made once)."""
+        with self._lock:
+            row = self._conn.execute("SELECT code FROM web_codes WHERE charge_id = ?", (charge_id,)).fetchone()
+            if row:
+                return row["code"]
+            charge = self._conn.execute("SELECT * FROM charges WHERE charge_id = ?", (charge_id,)).fetchone()
+            while True:
+                code = WEB_CODE_PREFIX + "".join(secrets.choice(WEB_CODE_ALPHABET) for _ in range(7))
+                if not self._conn.execute("SELECT 1 FROM web_codes WHERE code = ?", (code,)).fetchone():
+                    break
+            self._conn.execute(
+                "INSERT INTO web_codes (code, charge_id, amount_thb, months, created_at) VALUES (?, ?, ?, ?, ?)",
+                (code, charge_id, charge["amount_thb"], charge["months"], now().isoformat()),
+            )
+            self._conn.execute("UPDATE charges SET status = 'successful' WHERE charge_id = ?", (charge_id,))
+            self._conn.commit()
+        return code
+
+    def redeem_web_code(self, user_id: str, code: str, trial_days: int) -> tuple[str, datetime | None]:
+        """Give the LINE user the paid days of a web order. Returns (result, new end date):
+        'ok', 'unknown', 'used' (by someone else) or 'mine' (this user already redeemed it)."""
+        code = code.upper()
+        with self._lock:
+            row = self._conn.execute("SELECT * FROM web_codes WHERE code = ?", (code,)).fetchone()
+            if row is None:
+                return "unknown", None
+            if row["redeemed_by"]:
+                return ("mine" if row["redeemed_by"] == user_id else "used"), None
+            claimed = self._conn.execute(
+                "UPDATE web_codes SET redeemed_by = ?, redeemed_at = ? WHERE code = ? AND redeemed_by IS NULL",
+                (user_id, now().isoformat(), code),
+            ).rowcount
+            self._conn.commit()
+        if not claimed:
+            return "used", None
+        end = self.add_paid_months(user_id, row["months"], row["amount_thb"], note="web",
+                                   trial_days=trial_days, charge_id=row["charge_id"])
+        return "ok", end
 
     def pending_charges(self, max_age_hours: int = 48) -> list[dict]:
         since = (now() - timedelta(hours=max_age_hours)).isoformat()

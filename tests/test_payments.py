@@ -231,3 +231,43 @@ def test_qr_png_converts_other_formats(env, monkeypatch):
 
     monkeypatch.setattr(handler.payments.omise, "download", broken_download)
     assert client.get(path + "/qr.png").status_code == 415
+
+
+def web_order(client, months="1"):
+    r = client.post("/checkout", data={"months": months, "accept": "1"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/pay/")
+    return r.headers["location"]
+
+
+def test_web_checkout_pays_on_site_then_code_activates_in_line(env):
+    client, handler, fake, sent = env
+    assert client.post("/checkout", data={"months": "1"}).status_code == 400   # terms not accepted
+    assert client.post("/checkout", data={"months": "9", "accept": "1"}).status_code == 400
+    link = web_order(client, "2")
+    form = fake.created[-1]
+    assert form["amount"] == "59800" and form["metadata[source]"] == "web"
+    assert "metadata[line_user_id]" not in form
+    page = client.get(link).text
+    assert f"{link}/qr" in page and "598 บาท" in page
+    cid = f"chrg_test_{len(fake.created)}"
+    fake.pay(cid)
+    assert webhook(client, cid).status_code == 200
+    page = client.get(link).text
+    code = handler.db.web_code_for_charge(cid)
+    assert code and code.startswith("PAY") and code in page
+    post_events(client, text_event(f"โค้ด {code.lower()}"))
+    assert "เปิดสิทธิ์" in replies(sent)[-1]
+    assert handler.db.access_status("U1", 7)[0] == "paid"
+    post_events(client, text_event(code))
+    assert "บัญชีนี้ไปแล้ว" in replies(sent)[-1]
+    post_events(client, text_event(code, user="U2"))
+    assert "บัญชี LINE อื่น" in replies(sent)[-1]
+    post_events(client, text_event("PAYZZZZZZZ"))
+    assert "ไม่พบ" in replies(sent)[-1]
+
+
+def test_web_checkout_is_throttled_per_ip(env):
+    client, *_ = env
+    for _ in range(10):
+        web_order(client)
+    assert client.post("/checkout", data={"months": "1", "accept": "1"}).status_code == 429
