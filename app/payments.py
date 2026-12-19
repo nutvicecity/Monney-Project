@@ -24,6 +24,7 @@ class PaymentService:
         self.db = db
         self.line = line
         self.omise = omise
+        self.last_error = ""  # short "Omise <HTTP status> <code>" of the last refused web order, shown on the page
 
     def pay_link(self, token: str) -> str:
         # openExternalBrowser=1 makes LINE open the page in the phone's normal browser:
@@ -74,6 +75,7 @@ class PaymentService:
             )
         except OmiseError as e:
             log.error("Omise refused the web-order charge (key %s): %s", self.omise.key_mode, e)
+            self.last_error = " ".join(str(x) for x in ("Omise", e.status, e.code) if x)
             return None
         self.db.add_charge(omise_charge["id"], token, WEB_ORDER, amount, months, qr_uri(omise_charge))
         return token

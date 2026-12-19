@@ -271,3 +271,11 @@ def test_web_checkout_is_throttled_per_ip(env):
     for _ in range(10):
         web_order(client)
     assert client.post("/checkout", data={"months": "1", "accept": "1"}).status_code == 429
+
+
+def test_web_checkout_error_shows_omise_code(env):
+    client, handler, fake, sent = env
+    fake.down = True
+    r = client.post("/checkout", data={"months": "1", "accept": "1"})
+    assert r.status_code == 502
+    assert "Omise 503 service_unavailable" in r.text and "skey_" not in r.text
