@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>แผนระบบหนังสั้น AI</title>
+<meta name="claude:search" content="Plan for an AI short film service: which video generation API to start with, a comparison of video models by price per second, clip length, audio and commercial use, the customer flow, content rules, job queue and failure handling, and cost, price and profit per film. Red header, white page, simple bars and tables.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Kanit:wght@500;700&family=Sarabun:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#f2f2f2);--mute:light-dark(#5b5b5b,#a9a9a9);--line:light-dark(#dedede,#2c2c2c);--red:#e4002b;--panel:light-dark(#f4f4f4,#181818);--hi:#ffcf00}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 Sarabun,"Noto Sans Thai",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.num{font-family:Kanit,Sarabun,system-ui,sans-serif;line-height:1.15;margin:0}
+a{color:inherit}
+pre,.scroll{overflow-x:auto}html{scroll-padding-top:72px}
+header{background:var(--red);color:#fff;padding:20px 16px 28px}
+.wrap{max-width:1240px;margin:0 auto}
+.brand{font:500 15px Kanit,sans-serif;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.brand a{color:#fff}
+header h1{font-size:clamp(30px,5vw,48px);margin-top:14px;max-width:24ch}
+header p{max-width:66ch;font-size:17px;margin:10px 0 0}
+.big{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;background:rgba(255,255,255,.35);margin-top:20px;border-radius:12px;overflow:hidden}
+.big div{background:var(--red);padding:12px 14px}
+.big .num{font-size:clamp(28px,5vw,46px);font-weight:700}
+.big small{display:block;font-size:14px;opacity:.9}
+nav{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);z-index:2}
+nav .scroll{display:flex;gap:18px;padding:10px 16px;white-space:nowrap;font:500 15px Kanit,sans-serif}
+nav a{text-decoration:none;flex:none;min-height:32px;display:inline-flex;align-items:center}
+@media(max-width:900px){nav{position:static}}
+section{padding:28px 16px;border-bottom:1px solid var(--line)}
+section h2{font-size:clamp(24px,3.4vw,34px);margin-bottom:12px;max-width:30ch}
+p,li{max-width:72ch}
+.bars{display:grid;gap:8px;margin:14px 0}
+.bar{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr) 5.5em;gap:10px;align-items:center;font-size:15px}
+.bar i{display:block;height:18px;background:var(--ink);border-radius:3px}
+.bar.pick i{background:var(--red)}
+.bar b{font-family:Kanit,sans-serif;text-align:end}
+@media(max-width:600px){.bar{grid-template-columns:minmax(0,1fr) 5em}.bar i{grid-column:1/-1;grid-row:2}}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{border-bottom:1px solid var(--line);padding:8px 10px;text-align:start;vertical-align:top}
+th{font-family:Kanit,sans-serif;font-weight:500;background:var(--panel)}
+tr.pick td:first-child{border-left:4px solid var(--red)}
+.steps{counter-reset:s;list-style:none;padding:0;display:grid;gap:10px}
+.steps li{counter-increment:s;display:grid;grid-template-columns:2.4em minmax(0,1fr);gap:10px}
+.steps li::before{content:counter(s);font:700 26px/1 Kanit,sans-serif;color:var(--red)}
+.note{font-size:14px;color:var(--mute)}
+.todo li{margin-bottom:6px}
+footer{padding:18px 16px 40px;font-size:14px;color:var(--mute)}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;font-weight:600}.stack td:empty{display:none}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head>
+<body>
+<header><div class="wrap">
+ <div class="brand"><span>Nut Lab · แผนบริการหนังสั้น AI · 18 ธ.ค. 2569</span><a href="index.html">ลองหน้าเขียนบท</a></div>
+ <h1>ขาย 3 แพ็กเกจ ถูกสุดต้นทุนราว 26 บาทต่อเรื่อง</h1>
+ <p>แพ็กประหยัดใช้ภาพนิ่งคมชัดที่เลื่อนหรือซูมกล้อง สลับกับคลิปวิดีโอจริงทุก 3 ช็อต แบบที่คลิปในโซเชียลนิยมทำ ส่วนแพ็กพรีเมียมเป็นวิดีโอ Kling 3.0 ทุกช็อต ทุกแพ็กพากย์ไทยด้วยระบบอ่านออกเสียง เพราะโมเดลวิดีโอพูดไทยไม่ได้</p>
+ <div class="big">
+  <div><small>ประหยัด 30 วินาที ต้นทุน</small><span class="num">26 บ.</span><small>ขาย 99 บ.</small></div>
+  <div><small>วิดีโอเต็ม 1 นาที ต้นทุน</small><span class="num">116 บ.</span><small>ขาย 349 บ.</small></div>
+  <div><small>พรีเมียม 1 นาที ต้นทุน</small><span class="num">240 บ.</span><small>ขาย 549 บ.</small></div>
+ </div>
+</div></header>
+<nav><div class="scroll wrap"><a href="#cheap">ทำไมในโซเชียลถูก</a><a href="#models">เทียบโมเดล</a><a href="#flow">ขั้นตอนลูกค้า</a><a href="#rules">กติกาเนื้อหา</a><a href="#queue">คิวและงานพัง</a><a href="#price">ต้นทุนและราคา</a><a href="#todo">สิ่งที่ต้องทำ</a></div></nav>
+
+<section id="cheap"><div class="wrap">
+ <h2>คลิปในโซเชียลถูกเพราะไม่ได้เป็นวิดีโอทุกวินาที</h2>
+ <p>ตัวเลข 240 บาทคือหนัง 1 นาทีที่ทุกช็อตเป็นวิดีโอจากโมเดลคุณภาพสูง คนที่ลงคลิปเยอะ ๆ ลดต้นทุนด้วย 4 วิธีนี้ เราเอามาทำเป็นแพ็กประหยัดได้เกือบทั้งหมด:</p>
+ <ol class="steps">
+  <li><span><b>ภาพนิ่งเลื่อนกล้อง:</b> ภาพสวยหนึ่งภาพราคาราว 0.4 บาท (FLUX 2) แล้วเราทำซูมหรือเลื่อนกล้องเองบนเซิร์ฟเวอร์ฟรี ใช้วิดีโอจริงแค่ช็อตที่มีการกระทำสำคัญ</span></li>
+  <li><span><b>โมเดลรุ่นถูก:</b> MiniMax H3 Max Turbo ที่ 768p ราคา 0.04 ดอลลาร์ต่อวินาที ถูกกว่า Kling 3.0 เกินครึ่ง และขยับจากภาพที่สร้างไว้ได้ หน้าตัวละครจึงตรงกับภาพนิ่ง</span></li>
+  <li><span><b>คลิปสั้น:</b> 15 หรือ 30 วินาที ซึ่งเป็นความยาวที่คนดูจบในฟีด</span></li>
+  <li><span><b>แพ็กรายเดือน:</b> ไม่เหมาะกับเรา แพ็ก Pro ของ Kling ราว 32.56 ดอลลาร์ต่อเดือนได้ 3,000 เครดิต ตกวินาทีละราว 0.065 ดอลลาร์ที่ 720p แพงกว่าโมเดลประหยัดบน fal และเป็นการใช้บนเว็บ Kling ด้วยมือ ไม่รวม API ระบบที่รับออเดอร์อัตโนมัติจึงใช้ไม่ได้</span></li>
+ </ol>
+ <div class="scroll"><table>
+  <thead><tr><th>หนัง 30 วินาที</th><th>วิดีโอ</th><th>ภาพนิ่ง</th><th>ต้นทุน</th></tr></thead>
+  <tbody>
+   <tr class="pick"><td>ประหยัด (FLUX 2 + H3 Max Turbo)</td><td>2 ช็อต</td><td>4 ช็อต</td><td>26 บ.</td></tr>
+   <tr><td>วิดีโอเต็ม (H3 Max Turbo ทุกช็อต)</td><td>6 ช็อต</td><td>0</td><td>60 บ.</td></tr>
+   <tr><td>พรีเมียม (Kling 3.0 ทุกช็อต)</td><td>6 ช็อต</td><td>0</td><td>122 บ.</td></tr>
+  </tbody>
+ </table></div>
+ <p class="note">ราคา FLUX 2, MiniMax H3 Max Turbo และ PixVerse V6 อ่านจากหน้าโมเดลของ fal วันที่ 18 ธ.ค. 2569 ทั้งสามติดป้าย Commercial use ราคาแพ็กรายเดือนของ Kling มาจากบทความที่ตรวจราคาวันที่ 12 ธ.ค. 2569 ไม่ใช่หน้าทางการของ Kling คุณภาพของ H3 Max Turbo ยังต้องลองสร้างจริงก่อนขาย</p>
+</div></section>
+
+<section id="models"><div class="wrap">
+ <h2>Kling 3.0 Standard ถูกและพอดีงานที่สุดตอนนี้</h2>
+ <p>ราคาต่อ 1 วินาทีของวิดีโอ (ดอลลาร์ ราคาตั้ง ไม่สร้างเสียงจากโมเดลถ้าเลือกได้):</p>
+ <div class="bars" id="bars"></div>
+ <div class="scroll"><table class="stack">
+  <thead><tr><th>โมเดล</th><th>ความยาวต่อคลิป</th><th>เสียง</th><th>ใช้จากไทย / จ่ายเงิน</th><th>เอาไปขายต่อ</th></tr></thead>
+  <tbody>
+   <tr class="pick"><td>Kling 3.0 Standard ผ่าน fal</td><td>3 ถึง 15 วินาที</td><td>มีเสียงได้ (+50%) แต่พูดได้แค่จีนกับอังกฤษ ภาษาอื่นถูกแปลเป็นอังกฤษ</td><td>สมัคร fal เติมเครดิตล่วงหน้าด้วยบัตร เครดิตหมดอายุใน 1 ปี</td><td>หน้าโมเดลติดป้าย Commercial use</td></tr>
+   <tr><td>Google Gemini Omni 1.1 Flash</td><td>ต่อคลิปได้ทีละ 10 วินาที รวมสูงสุด 40 วินาที</td><td>มีเสียงในตัว รองรับคำพูดอังกฤษเต็มที่ ภาษาอื่นยังไม่ได้ทดสอบ</td><td>ไทยอยู่ในรายชื่อประเทศที่ใช้ได้ ต้องอายุ 18 ขึ้นไป</td><td>Google ไม่อ้างความเป็นเจ้าของผลงาน มีลายน้ำ SynthID ที่มองไม่เห็น</td></tr>
+   <tr><td>MiniMax H3 (Hailuo)</td><td>ไม่ได้ระบุในหน้าราคา</td><td>ไม่คิดค่าเสียงแยก</td><td>สมัครกับ MiniMax หรือเรียกผ่าน fal</td><td>ต้องอ่านข้อตกลงก่อนขาย</td></tr>
+   <tr><td>Seedance 2.0 (BytePlus)</td><td>4 ถึง 15 วินาที</td><td>มีเสียงในตัว</td><td>ต้องมียอดเงินในบัญชีเกิน 30 ดอลลาร์</td><td>ไม่คิดเงินถ้าสร้างไม่สำเร็จ</td></tr>
+   <tr><td>Runway (Gen-4 Turbo / Gen-4.5)</td><td>ไม่ได้ระบุ</td><td>ไม่ได้ระบุ</td><td>เครดิต API 1 เครดิต = 0.01 ดอลลาร์</td><td>ต้องอ่านข้อตกลงก่อนขาย</td></tr>
+   <tr><td>Wan 2.2 (โอเพนซอร์ส)</td><td>5 ถึง 8 วินาที ที่ 720p</td><td>ไม่มี</td><td>เช่าเครื่องเองต้องใช้การ์ดจอ 80 GB และใช้ราว 10 นาทีต่อคลิป 5 วินาที</td><td>ไม่คุ้มตอนเริ่ม ใช้แบบเช่าตามคลิปแทนได้</td></tr>
+   <tr><td>OpenAI Sora 2</td><td colspan="4">ปิด API แล้วตั้งแต่ 24 ก.ย. 2569</td></tr>
+   <tr><td>Google Veo 3.1</td><td colspan="4">รุ่นทดลองปิด 22 ต.ค. 2569 Google ให้ย้ายไป Gemini Omni 1.1 Flash</td></tr>
+  </tbody>
+ </table></div>
+ <p><b>ทำไมเลือก fal + Kling:</b> ถูกเป็นอันดับต้น ๆ คลิปยาวได้ถึง 15 วินาที คุณภาพภาพคนดีมาก และบัญชี fal บัญชีเดียวเรียกโมเดลอื่นได้อีกหลายตัว (เช่น MiniMax, Wan) แค่เปลี่ยนค่าในระบบ ไม่ต้องเขียนโค้ดใหม่ ส่วนเงินเป็นแบบเติมก่อนใช้ จึงไม่มีบิลบานปลาย ตัวสำรองคือ Gemini Omni ของ Google ถ้าอยากได้เสียงบรรยากาศในตัว</p>
+ <p><b>เรื่องลิขสิทธิ์:</b> ไม่มีเจ้าไหนรับประกันว่าภาพที่ได้จะไม่ซ้ำคนอื่น และ fal เขียนไว้ว่าเราต้องรับผิดชอบสิ่งที่ลูกค้าของเราสร้าง จึงต้องมีกติกาเนื้อหาและข้อตกลงการใช้ของเราเอง</p>
+ <p class="note">ที่มา (อ่านวันที่ 18 ธ.ค. 2569): หน้าราคาและเอกสารของ fal, Google Gemini API (pricing, deprecations, available regions, terms), OpenAI video generation guide, MiniMax pricing; ราคา Gemini Omni, Seedance, Runway มาจากบทความที่สรุปหน้าราคาทางการ ยังต้องเช็กกับหน้าทางการอีกครั้งก่อนตั้งราคาขายจริง</p>
+</div></section>
+
+<section id="flow"><div class="wrap">
+ <h2>ลูกค้าได้บทฟรีก่อน จ่ายเงินแล้วค่อยสร้างวิดีโอ</h2>
+ <ol class="steps">
+  <li>ลูกค้าเปิดเว็บ (เช่น film.nutlab.in.th) พิมพ์ไอเดียภาษาไทย เลือกแพ็กเกจ ความยาว แนวหนัง และแนวตั้งหรือแนวนอน</li>
+  <li>ระบบตรวจไอเดีย แล้ว AI (DeepSeek ที่ใช้อยู่) เขียนบท ตัวละคร และช็อตละ 5 วินาที ต้นทุนไม่ถึง 1 บาท ลูกค้าแก้บทได้</li>
+  <li>ลูกค้าจ่ายด้วย PromptPay ผ่านระบบเดิมของ Nut Lab (หลัง Omise อนุมัติ)</li>
+  <li>ระบบส่งช็อตไปสร้างพร้อมกันทีละ 4 ช็อต ตามแพ็กเกจ: ประหยัดสร้างภาพก่อนแล้วขยับบางช็อต วิดีโอเต็มและพรีเมียมสร้างวิดีโอทุกช็อต ช็อตไหนพังจะสร้างใหม่ให้เอง</li>
+  <li>ตัดต่อรวมคลิป ใส่เสียงพากย์ไทยจากระบบอ่านออกเสียง ซับไทย และเพลงประกอบที่มีสิทธิ์ใช้</li>
+  <li>ส่งลิงก์ดาวน์โหลดทาง LINE และหน้าเว็บ ลูกค้าขอแก้ฟรีได้ 2 ช็อต</li>
+ </ol>
+ <p>เริ่มที่เว็บก่อน เพราะพิมพ์ไอเดียยาวและดูบทเป็นช่อง ๆ ได้สะดวกกว่าในแชต แล้วใช้ LINE OA เดิมแจ้งสถานะและส่งไฟล์</p>
+</div></section>
+
+<section id="rules"><div class="wrap">
+ <h2>ตรวจเนื้อหา 3 ชั้นก่อนเสียเงินสร้าง</h2>
+ <ol class="steps">
+  <li>คำต้องห้าม (ฟรี ทันที): ทางเพศ เด็กในทางไม่เหมาะสม คนจริงและดารา นักการเมือง ตัวละครหรือแบรนด์มีลิขสิทธิ์ สถาบันฯ และการสอนทำร้ายตัวเอง</li>
+  <li>ให้ AI ตรวจซ้ำ เพราะคนเลี่ยงคำได้ และตรวจบทที่ AI เขียนออกมาอีกรอบ</li>
+  <li>ตัวกรองของ Kling เปิดไว้ตลอด ถ้าโดนปฏิเสธจะไม่คิดเงินลูกค้าช็อตนั้น</li>
+ </ol>
+ <p>รุ่นแรกไม่รับอัปโหลดรูปหน้าคน เพื่อตัดปัญหาทำหน้าคนจริงโดยไม่ยินยอม ทุกเรื่องเก็บบันทึกไอเดียและบทไว้ มีปุ่มแจ้งปัญหา และเขียนในข้อตกลงว่าเป็นวิดีโอที่ AI สร้าง</p>
+</div></section>
+
+<section id="queue"><div class="wrap">
+ <h2>ช็อตพังจะสร้างใหม่ 3 ครั้ง ถ้ายังพังคืนเงิน</h2>
+ <p>งานทุกช็อตเก็บในฐานข้อมูล ถ้าเซิร์ฟเวอร์รีสตาร์ตก็ทำต่อได้ ส่งงานไม่ได้เพราะเน็ตหรือเครดิตหมดจะลองใหม่รอบถัดไป ถ้าช็อตไหนพังครบ 3 ครั้ง หนังเรื่องนั้นจะถูกติดป้ายคืนเงินและแจ้งเจ้าของร้าน คลิปจาก fal อยู่ได้อย่างน้อย 7 วัน ระบบจึงดาวน์โหลดเก็บทันทีที่เสร็จ และเก็บหนังให้ลูกค้า 30 วัน</p>
+</div></section>
+
+<section id="price"><div class="wrap">
+ <h2>ทุกแพ็กเกจมีกำไรเกินครึ่งของราคาขาย</h2>
+ <div class="scroll"><table>
+  <thead><tr><th>แพ็กเกจ</th><th>ความยาว</th><th>วิดีโอ / ภาพนิ่ง</th><th>ต้นทุน</th><th>ราคาขาย</th><th>กำไร</th></tr></thead>
+  <tbody id="ptable"></tbody>
+ </table></div>
+ <p>ทุกแพ็กเผื่อสร้างใหม่ 30% บวกค่าเขียนบท เสียงพากย์ เซิร์ฟเวอร์ราว 0.10 ดอลลาร์ต่อเรื่อง ค่าแลกเงินบัตร 3% ค่ารับเงิน 2% และอัตรา 35 บาทต่อดอลลาร์ แพ็กพรีเมียมคิดจาก Kling 3.0 Standard 0.084 ดอลลาร์ต่อวินาที ถ้าเปลี่ยนเป็น Gemini Omni 720p หนัง 1 นาทีจะราว 285 บาท ถ้าใช้ Seedance 2.0 ราว 425 บาท</p>
+ <p class="note">ราคาขายเป็นตัวเลขที่เสนอเพื่อเริ่มทดลอง ยังไม่ได้เทียบกับคู่แข่งในไทย ตัวเลขในตารางมาจากไฟล์ราคาเดียวกับที่ระบบใช้</p>
+</div></section>
+
+<section id="todo"><div class="wrap">
+ <h2>สิ่งที่คุณต้องทำเองก่อนเปิดจริง</h2>
+ <ol class="todo">
+  <li>สมัครบัญชี fal.ai และยอมรับข้อตกลงของเขาเอง แล้วเติมเครดิตทดลองสัก 20 ถึง 50 ดอลลาร์ด้วยบัตร</li>
+  <li>สร้างคีย์ API ใน fal แล้วใส่เป็นค่าลับบนเซิร์ฟเวอร์หรือ GitHub Secrets ชื่อ FAL_KEY (ห้ามวางในแชต)</li>
+  <li>ลองสร้างหนังจริงแพ็กละ 2 ถึง 3 เรื่อง ดูว่าภาพนิ่งเลื่อนกล้องดูดีพอไหม และหน้าตัวละครคงที่พอไหม ก่อนตั้งราคา (ทั้งหมดใช้เครดิตไม่ถึง 10 ดอลลาร์)</li>
+  <li>ตัดสินใจราคาขาย และเลือกเสียงพากย์ไทย (เช่น Google Text-to-Speech ซึ่งมีโควตาฟรีเดือนละ 1 ล้านตัวอักษรสำหรับเสียงคุณภาพสูง)</li>
+  <li>รอ Omise อนุมัติ แล้วค่อยต่อระบบรับเงินเข้ากับบริการนี้</li>
+ </ol>
+</div></section>
+<footer><div class="wrap">ต้นแบบนี้อยู่ในโฟลเดอร์ shortfilm ของ Monney-Project สาขา shortfilm-ai ยังไม่ได้ขึ้นเว็บจริง</div></footer>
+<script>
+{
+const rows = [
+  ['MiniMax H3 Lite 480p', 0.025], ['MiniMax H3 Max Turbo 768p (ประหยัด)', 0.04, 1], ['PixVerse V6 720p', 0.045], ['Gemini Omni 360p (ร่าง)', 0.03], ['Runway Gen-4 Turbo', 0.05],
+  ['Wan 2.2 เช่าตามคลิป 720p', 0.06], ['MiniMax H3 768p', 0.08], ['Kling 3.0 Standard (พรีเมียม)', 0.084, 1],
+  ['Gemini Omni 720p', 0.10], ['Kling 3.0 Pro', 0.112], ['Runway Gen-4.5', 0.12], ['Seedance 2.0 720p', 0.15]];
+const max = Math.max(...rows.map(r => r[1]));
+document.getElementById('bars').innerHTML = rows.map(([n, v, p]) =>
+  `<div class="bar${p ? ' pick' : ''}"><span>${n}</span><i style="width:${(v / max * 100).toFixed(1)}%"></i><b>$${v.toFixed(3)}</b></div>`).join('');
+const NAME = {15: '15 วินาที', 30: '30 วินาที', 60: '1 นาที', 90: '1 นาทีครึ่ง'};
+const TB = document.getElementById('ptable');
+fetch('prices.json').then(r => r.json()).then(P => {
+  TB.innerHTML = Object.values(P.packages).flatMap(pk => Object.values(pk.lengths).map(e =>
+    '<tr' + (e.package === 'economy' ? ' class="pick"' : '') + '><td>' + pk.label + '</td><td>' + (NAME[e.length_sec] || e.length_sec) +
+    '</td><td>' + e.video_shots + ' / ' + e.still_shots + '</td><td>' + e.cost_thb + ' บ.</td><td>' + e.price_thb +
+    ' บ.</td><td>' + e.profit_thb + ' บ. (' + e.margin_pct + '%)</td></tr>')).join('');
+}).catch(() => { TB.innerHTML = '<tr><td colspan="6">โหลดตารางราคาไม่สำเร็จ</td></tr>'; });
+}
+</script>
+</body>
+</html>

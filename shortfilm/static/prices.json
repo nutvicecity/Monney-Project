@@ -1,0 +1,238 @@
+{
+ "thb_per_usd": 35.0,
+ "packages": {
+  "economy": {
+   "label": "ประหยัด",
+   "desc": "ภาพนิ่งคมชัดเคลื่อนกล้อง สลับกับคลิปวิดีโอจริงทุก 3 ช็อต",
+   "lengths": {
+    "15": {
+     "package": "economy",
+     "package_label": "ประหยัด",
+     "model": "h3-turbo-i2v",
+     "model_label": "MiniMax H3 Max Turbo 768p (ขยับจากภาพ) + ภาพ FLUX 2",
+     "length_sec": 15,
+     "video_shots": 1,
+     "still_shots": 2,
+     "cost_thb": 15,
+     "price_thb": 49,
+     "profit_thb": 33,
+     "margin_pct": 68,
+     "video_shot_numbers": [
+      1
+     ]
+    },
+    "30": {
+     "package": "economy",
+     "package_label": "ประหยัด",
+     "model": "h3-turbo-i2v",
+     "model_label": "MiniMax H3 Max Turbo 768p (ขยับจากภาพ) + ภาพ FLUX 2",
+     "length_sec": 30,
+     "video_shots": 2,
+     "still_shots": 4,
+     "cost_thb": 26,
+     "price_thb": 99,
+     "profit_thb": 71,
+     "margin_pct": 72,
+     "video_shot_numbers": [
+      1,
+      6
+     ]
+    },
+    "60": {
+     "package": "economy",
+     "package_label": "ประหยัด",
+     "model": "h3-turbo-i2v",
+     "model_label": "MiniMax H3 Max Turbo 768p (ขยับจากภาพ) + ภาพ FLUX 2",
+     "length_sec": 60,
+     "video_shots": 4,
+     "still_shots": 8,
+     "cost_thb": 48,
+     "price_thb": 179,
+     "profit_thb": 128,
+     "margin_pct": 71,
+     "video_shot_numbers": [
+      1,
+      5,
+      8,
+      12
+     ]
+    }
+   }
+  },
+  "standard": {
+   "label": "วิดีโอเต็ม",
+   "desc": "ทุกช็อตเป็นวิดีโอ ใช้โมเดลราคาประหยัด 768p",
+   "lengths": {
+    "30": {
+     "package": "standard",
+     "package_label": "วิดีโอเต็ม",
+     "model": "h3-turbo",
+     "model_label": "MiniMax H3 Max Turbo 768p",
+     "length_sec": 30,
+     "video_shots": 6,
+     "still_shots": 0,
+     "cost_thb": 60,
+     "price_thb": 199,
+     "profit_thb": 135,
+     "margin_pct": 68,
+     "video_shot_numbers": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+     ]
+    },
+    "60": {
+     "package": "standard",
+     "package_label": "วิดีโอเต็ม",
+     "model": "h3-turbo",
+     "model_label": "MiniMax H3 Max Turbo 768p",
+     "length_sec": 60,
+     "video_shots": 12,
+     "still_shots": 0,
+     "cost_thb": 116,
+     "price_thb": 349,
+     "profit_thb": 226,
+     "margin_pct": 65,
+     "video_shot_numbers": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12
+     ]
+    },
+    "90": {
+     "package": "standard",
+     "package_label": "วิดีโอเต็ม",
+     "model": "h3-turbo",
+     "model_label": "MiniMax H3 Max Turbo 768p",
+     "length_sec": 90,
+     "video_shots": 18,
+     "still_shots": 0,
+     "cost_thb": 172,
+     "price_thb": 499,
+     "profit_thb": 317,
+     "margin_pct": 63,
+     "video_shot_numbers": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18
+     ]
+    }
+   }
+  },
+  "premium": {
+   "label": "พรีเมียม",
+   "desc": "ทุกช็อตเป็นวิดีโอ Kling 3.0 ภาพและการเคลื่อนไหวสวยที่สุด",
+   "lengths": {
+    "30": {
+     "package": "premium",
+     "package_label": "พรีเมียม",
+     "model": "kling3-std",
+     "model_label": "Kling 3.0 Standard (ไม่สร้างเสียง)",
+     "length_sec": 30,
+     "video_shots": 6,
+     "still_shots": 0,
+     "cost_thb": 122,
+     "price_thb": 299,
+     "profit_thb": 171,
+     "margin_pct": 57,
+     "video_shot_numbers": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+     ]
+    },
+    "60": {
+     "package": "premium",
+     "package_label": "พรีเมียม",
+     "model": "kling3-std",
+     "model_label": "Kling 3.0 Standard (ไม่สร้างเสียง)",
+     "length_sec": 60,
+     "video_shots": 12,
+     "still_shots": 0,
+     "cost_thb": 240,
+     "price_thb": 549,
+     "profit_thb": 298,
+     "margin_pct": 54,
+     "video_shot_numbers": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12
+     ]
+    },
+    "90": {
+     "package": "premium",
+     "package_label": "พรีเมียม",
+     "model": "kling3-std",
+     "model_label": "Kling 3.0 Standard (ไม่สร้างเสียง)",
+     "length_sec": 90,
+     "video_shots": 18,
+     "still_shots": 0,
+     "cost_thb": 358,
+     "price_thb": 799,
+     "profit_thb": 425,
+     "margin_pct": 53,
+     "video_shot_numbers": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18
+     ]
+    }
+   }
+  }
+ },
+ "default": "premium"
+}
