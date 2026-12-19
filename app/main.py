@@ -315,7 +315,9 @@ def create_app(handler: BotHandler | None = None) -> FastAPI:
         web_orders[ip] = [*recent, t]
         token = await h.payments.web_checkout(months)
         if token is None:
-            return HTMLResponse(site.checkout(h.s, "ระบบชำระเงินขัดข้องชั่วคราว กรุณาลองใหม่อีกสักครู่"),
+            # The short code (e.g. "Omise 401 authentication_failure") tells the owner why without server logs.
+            return HTMLResponse(site.checkout(h.s, "ระบบชำระเงินขัดข้องชั่วคราว กรุณาลองใหม่อีกสักครู่"
+                                                   f" (รหัส: {h.payments.last_error or 'ไม่ทราบ'})"),
                                 status_code=502)
         return RedirectResponse(f"/pay/{token}", status_code=303)
 
