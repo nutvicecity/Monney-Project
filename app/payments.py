@@ -44,8 +44,8 @@ class PaymentService:
                 omise_charge = await self.omise.create_promptpay_charge(
                     amount, {"line_user_id": user_id, "months": str(months), "token": token}
                 )
-            except OmiseError:
-                log.exception("Could not create Omise charge for %s", user_id)
+            except OmiseError as e:
+                log.error("Omise refused the charge for %s (key %s): %s", user_id, self.omise.key_mode, e)
                 return [{"type": "text",
                          "text": "ระบบชำระเงินขัดข้องชั่วคราว รบกวนพิมพ์ \"สมัคร\" อีกครั้งในอีกสักครู่นะคะ 🙏"}]
             self.db.add_charge(omise_charge["id"], token, user_id, amount, months, qr_uri(omise_charge))
@@ -72,8 +72,8 @@ class PaymentService:
             omise_charge = await self.omise.create_promptpay_charge(
                 amount, {"source": "web", "months": str(months), "token": token}
             )
-        except OmiseError:
-            log.exception("Could not create Omise charge for a web order")
+        except OmiseError as e:
+            log.error("Omise refused the web-order charge (key %s): %s", self.omise.key_mode, e)
             return None
         self.db.add_charge(omise_charge["id"], token, WEB_ORDER, amount, months, qr_uri(omise_charge))
         return token

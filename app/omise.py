@@ -13,7 +13,13 @@ API = "https://api.omise.co"
 
 
 class OmiseError(Exception):
-    pass
+    """Omise refused or failed a request. `code` is Omise's error code (e.g. authentication_failure,
+    forbidden, used_token, source_type_not_supported) so the logs say why a charge was refused."""
+
+    def __init__(self, message: str, *, status: int | None = None, code: str | None = None):
+        super().__init__(message)
+        self.status = status
+        self.code = code
 
 
 def qr_uri(charge: dict) -> str | None:
@@ -25,6 +31,7 @@ def qr_uri(charge: dict) -> str | None:
 class OmiseClient:
     def __init__(self, secret_key: str, http: httpx.AsyncClient | None = None):
         self._http = http or httpx.AsyncClient(timeout=30.0)
+        self.key_mode = "test" if secret_key.startswith("skey_test_") else "LIVE"
         self._auth = (secret_key, "")  # Omise: secret key as basic-auth username, empty password
 
     async def create_promptpay_charge(self, amount_thb: int, metadata: dict[str, str]) -> dict:
@@ -53,7 +60,8 @@ class OmiseClient:
         try:
             body = r.json()
         except ValueError as e:
-            raise OmiseError(f"Omise HTTP {r.status_code}: non-JSON response") from e
+            raise OmiseError(f"Omise HTTP {r.status_code}: non-JSON response", status=r.status_code) from e
         if r.status_code >= 400 or body.get("object") == "error":
-            raise OmiseError(f"Omise HTTP {r.status_code}: {body.get('code')} {body.get('message')}")
+            raise OmiseError(f"Omise HTTP {r.status_code}: {body.get('code')} {body.get('message')}",
+                             status=r.status_code, code=body.get("code"))
         return body
