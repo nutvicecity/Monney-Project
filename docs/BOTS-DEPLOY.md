@@ -8,6 +8,7 @@
 |---|---|
 | `deploy/docker-compose.yml`, `Caddyfile` | บอท 2 ตัว + Caddy (HTTPS อัตโนมัติด้วยโดเมน sslip.io ตาม IP เครื่อง) |
 | `deploy/bots-cloud-init.yaml` + `make-cloud-init.py` | ตั้งเครื่องใหม่ครั้งแรก (Docker, swap, ใส่กุญแจสาธารณะ) |
+| `/opt/caddy-extra/*.caddy` (บนเครื่อง ไม่อยู่ใน repo) | เว็บอื่นที่รันบนเครื่องนี้ด้วย เช่น HydroPulse · deploy ไม่ทับโฟลเดอร์นี้ |
 | `deploy/domains.conf` | ชื่อโดเมนจริงของแต่ละบอท (ใช้เมื่อ DNS ชี้มาแล้ว) |
 | `deploy/bots-ssh.sh` | คำสั่งเดียวที่กุญแจ GitHub ทำได้: `deploy`, `env`, `restore`, `status`, `logs` |
 | `.github/workflows/deploy-bots.yml` | ส่งโค้ด/ค่าลับขึ้นเครื่อง (ทำเองเมื่อ merge โค้ดบอทเข้า main) |
