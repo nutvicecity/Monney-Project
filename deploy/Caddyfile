@@ -6,3 +6,6 @@
 {$REALESTATE_DOMAIN} {$REALESTATE_ALIASES} {
 	reverse_proxy realestate:8000
 }
+# Other sites on this droplet that are not in this repo (e.g. HydroPulse): one <name>.caddy file each in
+# /opt/caddy-extra on the droplet (mounted read-only below). Deploys never touch that folder. No files = nothing added.
+import /etc/caddy/extra/*.caddy
